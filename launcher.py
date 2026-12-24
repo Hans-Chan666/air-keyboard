@@ -111,6 +111,7 @@ class Launcher:
         self.proc = None
         self._elev_managed = False
         self.logq = queue.Queue()
+        self._restore_q = queue.Queue()
         self._quitting = False
         self.tray_ok = False
         self._last_running = None
@@ -142,7 +143,8 @@ class Launcher:
         self.stop_btn.pack(side="left", padx=6, pady=6)
         self.quit_btn = tk.Button(self.root, text="退出程序", command=self._quit, bg=PANEL, fg=FG, relief="flat", padx=10, pady=6)
         self.quit_btn.pack(side="left", padx=6, pady=6)
-        self.elev_btn = tk.Button(self.root, text="提权服务", command=self.elevate_start, bg=PANEL, fg=FG, relief="flat", padx=10, pady=6, title="以管理员权限重启服务（原神等提权运行的游戏需要，网页端开「游戏」模式用）")
+        # 注意：tk.Button 不认 title 选项（传了会 TclError 直接崩启动）；提示放 log 区
+        self.elev_btn = tk.Button(self.root, text="提权服务", command=self.elevate_start, bg=PANEL, fg=FG, relief="flat", padx=10, pady=6)
         self.elev_btn.pack(side="left", padx=6, pady=6)
         self.log = tk.Text(self.root, height=8, bg=PANEL, fg=DIM, relief="flat", font=("Consolas", 9))
         self.log.pack(fill="both", expand=True, padx=10, pady=4)
@@ -304,7 +306,8 @@ class Launcher:
             ev = k32.OpenEventW(0x001F0001, 0, "airk-restore")
             while not self._quitting:
                 if k32.WaitForSingleObject(ev, 500) == 0:
-                    self._restore()
+                    # Tkinter 非线程安全：恢复动作排队到主线程轮询里执行
+                    self._restore_q.put("restore")
                     k32.ResetEvent(ev)
         except Exception:
             pass
@@ -452,6 +455,11 @@ class Launcher:
             pass
 
     def _poll_logs(self):
+        try:
+            while self._restore_q.get_nowait() == "restore":
+                self._restore()
+        except queue.Empty:
+            pass
         try:
             while True:
                 line = self.logq.get_nowait()
