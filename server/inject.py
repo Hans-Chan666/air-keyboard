@@ -261,6 +261,7 @@ def is_elevated() -> bool:
     try:
         k32 = ctypes.windll.kernel32
         adv = ctypes.windll.advapi32
+        k32.GetCurrentProcess.restype = wintypes.HANDLE  # 不置位则 64 位句柄被截断
         tok = wintypes.HANDLE()
         if not adv.OpenProcessToken(k32.GetCurrentProcess(), 0x0008, ctypes.byref(tok)):
             return False
