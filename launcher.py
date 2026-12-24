@@ -158,12 +158,11 @@ class Launcher:
         # 按钮行
         btn_row = tk.Frame(root, bg=BG)
         btn_row.pack(fill="x", padx=12, pady=(0, 6))
-        self.start_btn = tk.Button(btn_row, text="启动服务", command=self.start, bg=ACCENT, fg="white", relief="flat", padx=12, pady=6)
+        # 只有一个启动入口：始终以管理员权限启动（游戏/普通打字都能用；UAC 弹窗确认）
+        self.start_btn = tk.Button(btn_row, text="启动服务", command=self.elevate_start, bg=ACCENT, fg="white", relief="flat", padx=12, pady=6)
         self.start_btn.pack(side="left")
         self.stop_btn = tk.Button(btn_row, text="停止服务", command=self.stop, bg=PANEL, fg=FG, relief="flat", padx=12, pady=6, state="disabled")
         self.stop_btn.pack(side="left", padx=(6, 0))
-        self.elev_btn = tk.Button(btn_row, text="提权服务", command=self.elevate_start, bg=PANEL, fg=FG, relief="flat", padx=12, pady=6)
-        self.elev_btn.pack(side="left", padx=(6, 0))
         self.quit_btn = tk.Button(btn_row, text="退出程序", command=self._quit, bg=PANEL, fg=FG, relief="flat", padx=12, pady=6)
         self.quit_btn.pack(side="right")
 
@@ -171,7 +170,7 @@ class Launcher:
         self.log = tk.Text(root, height=7, bg=PANEL, fg=DIM, relief="flat", font=("Consolas", 9), wrap="word")
         self.log.pack(fill="both", expand=True, padx=12, pady=(2, 4))
 
-        hint = tk.Label(root, text="× 最小化到托盘（服务继续运行）；Ctrl+Alt+K 或再次双击快捷方式唤回面板。游戏场景：先「提权服务」，再接平板并开「电脑输入法」。", bg=BG, fg=DIM, font=("Segoe UI", 9), wraplength=430, justify="left")
+        hint = tk.Label(root, text="× 最小化到托盘（服务继续运行）；Ctrl+Alt+K 或再次双击快捷方式唤回面板。「启动服务」需管理员权限（弹 UAC）；游戏场景请在网页开启「电脑输入法」。", bg=BG, fg=DIM, font=("Segoe UI", 9), wraplength=430, justify="left")
         hint.pack(anchor="w", padx=12, pady=(0, 8))
         self.update_url_label()
 
@@ -182,31 +181,6 @@ class Launcher:
     def copy_url(self):
         self.root.clipboard_clear()
         self.root.clipboard_append(self.url_lbl.cget("text"))
-
-    def start(self):
-        if self.proc is not None and self.proc.poll() is None:
-            return
-        port = self.port_var.get().strip() or DEFAULT_PORT
-        if port_busy(int(port)):
-            messagebox.showwarning("air-keyboard", "端口 " + port + " 已被占用：可能已有服务在运行（如提权服务）。\n可点「停止服务」结束它，或直接使用现有服务。")
-            return
-        env = dict(os.environ)
-        env["PYTHONIOENCODING"] = "utf-8"
-        flags = CREATE_NO_WINDOW if os.name == "nt" else 0
-        try:
-            self.proc = subprocess.Popen(
-                [sys.executable, "-m", "server", "--port", port],
-                cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, encoding="utf-8", errors="replace",
-                env=env, creationflags=flags,
-            )
-        except OSError as e:
-            messagebox.showerror("air-keyboard", "启动服务失败: " + str(e))
-            return
-        threading.Thread(target=self._pump, args=(self.proc,), daemon=True).start()
-        self.stop_btn.config(state="normal")
-        self.log.insert("end", "[launcher] 启动服务（端口 " + port + "）…\n")
-        self.log.see("end")
 
     def elevate_start(self):
         """以管理员权限启动服务（独立进程，UAC 弹窗确认）。
@@ -219,7 +193,7 @@ class Launcher:
         port = self.port_var.get().strip() or DEFAULT_PORT
         try:
             if port_busy(int(port)):
-                messagebox.showwarning("air-keyboard", "端口 " + port + " 已有服务在运行。\n如需切换为提权服务，请先点「停止服务」再点「提权服务」。")
+                messagebox.showwarning("air-keyboard", "端口 " + port + " 已有服务在运行。\n如需重启，请先点「停止服务」。")
                 return
         except ValueError:
             messagebox.showerror("air-keyboard", "端口号无效")
