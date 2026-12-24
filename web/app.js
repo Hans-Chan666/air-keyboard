@@ -17,6 +17,10 @@ const connectBtn = document.getElementById("connect-btn");
 const echoTextEl = document.getElementById("echo-text");
 const keyboardEl = document.getElementById("keyboard");
 
+// 屏蔽浏览器/系统级长按弹窗：长按修饰键再按其他键时出现过「后退/刷新/另存为」二级快捷栏（用户反馈 2026-12-24）
+document.addEventListener("contextmenu", (e) => e.preventDefault());
+document.addEventListener("selectstart", (e) => e.preventDefault());
+
 // ---------- 发送 ----------
 function send(obj) {
   if (ws && ws.readyState === WebSocket.OPEN) {
@@ -217,6 +221,8 @@ function makeKeyEl(k) {
   el.addEventListener("pointerdown", (e) => onKeyPointerDown(e, k));
   el.addEventListener("pointerup", (e) => onKeyPointerUp(e, k));
   el.addEventListener("pointercancel", (e) => onKeyPointerUp(e, k));
+  // 按键元素上拦截 touchstart，阻断浏览器长按手势识别（二级快捷栏来源之一）
+  el.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
   return el;
 }
 

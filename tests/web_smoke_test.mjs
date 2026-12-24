@@ -59,6 +59,8 @@ for (const id of ["conn-state", "latency", "host-input", "connect-btn", "echo-te
   allEls.push(el);
 }
 const documentStub = {
+  _listeners: {},
+  addEventListener(type, fn) { (this._listeners[type] ||= []).push(fn); },
   getElementById(id) { return allEls.find((e) => e.id === id) || null; },
   createElement(tag) { const el = new El(tag); allEls.push(el); return el; },
 };
@@ -112,6 +114,7 @@ const keyboard = byId["keyboard"];
 check("键盘区构建（导航行 + F 行 + 5 行）", keyboard.children.length === 7, "实际 " + keyboard.children.length);
 check("F1-F12 折叠行存在", !!documentStub.getElementById("frow"));
 check("按键元素 >= 60 个", allEls.filter((e) => e.dataset && e.dataset.code).length >= 60);
+check("全局 contextmenu/selectstart 屏蔽已登记", !!(documentStub._listeners.contextmenu && documentStub._listeners.selectstart));
 // ANSI 结构断言（对齐用户物理键盘排版）
 const krows = keyboard.children.slice(2);
 check("ANSI：数字行尾 Backspace", krows[0].children[krows[0].children.length - 1].dataset.code === "Backspace");
