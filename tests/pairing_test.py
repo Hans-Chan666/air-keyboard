@@ -19,6 +19,11 @@ from server import pairing as pairing_mod
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8766
 t.PORT = PORT
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
 RESULTS = []
 
 
