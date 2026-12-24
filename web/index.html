@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>air-keyboard</title>
+<meta name="theme-color" content="#16181d">
+<link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -18,6 +20,10 @@
     <span id="hint">阶段一：手输 IP 连接（自动发现见阶段三）</span>
   </div>
   <div id="echo"><span id="echo-text"></span><span id="echo-caret"></span></div>
+  <div id="compose">
+    <textarea id="compose-input" rows="1" placeholder="平板输入法：轻点这里组字，点「发送」整段直达电脑" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
+    <button id="compose-send" title="把输入框里的文字整段发送到电脑（Unicode 直注，不经过电脑输入法）">发送</button>
+  </div>
   <div id="keyboard"></div>
 </div>
 <script src="app.js"></script>

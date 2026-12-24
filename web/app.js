@@ -16,10 +16,12 @@ const hostInput = document.getElementById("host-input");
 const connectBtn = document.getElementById("connect-btn");
 const echoTextEl = document.getElementById("echo-text");
 const keyboardEl = document.getElementById("keyboard");
+const composeInput = document.getElementById("compose-input");
+const composeSend = document.getElementById("compose-send");
 
 // 屏蔽浏览器/系统级长按弹窗：长按修饰键再按其他键时出现过「后退/刷新/另存为」二级快捷栏（用户反馈 2026-12-24）
-document.addEventListener("contextmenu", (e) => e.preventDefault());
-document.addEventListener("selectstart", (e) => e.preventDefault());
+document.addEventListener("contextmenu", (e) => { if (e.target === composeInput) return; e.preventDefault(); });
+document.addEventListener("selectstart", (e) => { if (e.target === composeInput) return; e.preventDefault(); });
 
 // ---------- 发送 ----------
 function send(obj) {
@@ -142,6 +144,36 @@ function updateGameHint() {
     hint.textContent = "阶段一：手输 IP 连接（自动发现见阶段三）";
   }
 }
+
+// ---------- 可编辑输入区：平板输入法整段直传 ----------
+// 点输入框弹出平板自己的输入法（候选在平板上，不用盯电脑屏幕），组好的整段文本
+// 点「发送」一次性走 Unicode 直注送进电脑焦点窗口（不经过电脑 IME）。
+function sendCompose() {
+  if (!composeInput) return;
+  const text = composeInput.value;
+  if (!text) return;
+  const m = { type: "text_input", text: text };
+  if (gameMode) m.game = true;
+  send(m);
+  composeInput.value = "";
+  updateComposeHeight();
+}
+function updateComposeHeight() {
+  if (!composeInput || !composeInput.style) return;
+  composeInput.style.height = "auto";
+  if (typeof composeInput.scrollHeight === "number") {
+    composeInput.style.height = Math.min(composeInput.scrollHeight, 120) + "px";
+  }
+}
+if (composeSend) composeSend.addEventListener("click", sendCompose);
+if (composeInput) {
+  composeInput.addEventListener("input", updateComposeHeight);
+  composeInput.addEventListener("keydown", (e) => {
+    // Ctrl+Enter 也可发送
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendCompose(); }
+  });
+}
+
 // ---------- 键盘布局（ANSI 全尺寸横屏，按用户物理键盘排版；F 行可呼出） ----------
 // key(label, code, char, shiftChar, cls, widthUnit)
 function key(label, code, char, shift, cls, w) {

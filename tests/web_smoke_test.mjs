@@ -52,7 +52,7 @@ class El {
 }
 const allEls = [];
 const byId = {};
-for (const id of ["conn-state", "latency", "host-input", "connect-btn", "echo-text", "keyboard", "ime-btn"]) {
+for (const id of ["conn-state", "latency", "host-input", "connect-btn", "echo-text", "keyboard", "ime-btn", "game-btn", "compose-input", "compose-send"]) {
   const el = new El("div");
   el.id = id;
   byId[id] = el;
@@ -213,6 +213,30 @@ imeBtnEl.dispatch("click", {});
 ptr(findKey("KeyQ"), "pointerdown");
 check("关闭后恢复带 char", sameMsg(lastSent(), { type: "key_down", code: "KeyQ", char: "q" }), JSON.stringify(lastSent()));
 ptr(findKey("KeyQ"), "pointerup");
+
+// ---------- 12. 可编辑输入区（平板输入法整段直传） ----------
+const composeEl = byId["compose-input"];
+const composeSendEl = byId["compose-send"];
+check("可编辑输入区元素存在", !!composeEl && !!composeSendEl);
+composeEl.value = "你好，世界";
+composeSendEl.dispatch("click", {});
+check("整段发送 text_input", sameMsg(lastSent(), { type: "text_input", text: "你好，世界" }), JSON.stringify(lastSent()));
+check("发送后输入框清空", composeEl.value === "");
+composeEl.value = "abc";
+composeSendEl.dispatch("click", {});
+check("纯英文也走 text_input 整段", sameMsg(lastSent(), { type: "text_input", text: "abc" }), JSON.stringify(lastSent()));
+const beforeEmpty = ws2.sent.length;
+composeEl.value = "";
+composeSendEl.dispatch("click", {});
+check("空文本不发送", ws2.sent.length === beforeEmpty);
+composeEl.value = "ctrl-enter测试";
+composeEl.dispatch("keydown", { key: "Enter", ctrlKey: true, metaKey: false, preventDefault() {} });
+check("Ctrl+Enter 也可发送", sameMsg(lastSent(), { type: "text_input", text: "ctrl-enter测试" }) && composeEl.value === "", JSON.stringify(lastSent()));
+byId["game-btn"].dispatch("click", {});
+composeEl.value = "gg";
+composeSendEl.dispatch("click", {});
+check("游戏模式下 text_input 带 game 标记", sameMsg(lastSent(), { type: "text_input", text: "gg", game: true }), JSON.stringify(lastSent()));
+byId["game-btn"].dispatch("click", {});
 
 console.log("RESULT: " + passed + "/" + (passed + failed) + " passed");
 process.exit(failed === 0 ? 0 : 1);
