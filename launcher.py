@@ -136,6 +136,8 @@ class Launcher:
         self.start_btn.pack(side="left", padx=10, pady=6)
         self.stop_btn = tk.Button(self.root, text="停止服务", command=self.stop, bg=PANEL, fg=FG, relief="flat", padx=16, pady=6, state="disabled")
         self.stop_btn.pack(side="left", padx=6, pady=6)
+        self.quit_btn = tk.Button(self.root, text="退出程序", command=self._quit, bg=PANEL, fg=FG, relief="flat", padx=10, pady=6)
+        self.quit_btn.pack(side="left", padx=6, pady=6)
         self.log = tk.Text(self.root, height=8, bg=PANEL, fg=DIM, relief="flat", font=("Consolas", 9))
         self.log.pack(fill="both", expand=True, padx=10, pady=4)
         hint = tk.Label(self.root, text="提示：点右上角 × 最小化到托盘（服务继续运行）；托盘图标右键菜单可显示/停止/退出；平板需与电脑同一 WiFi。", bg=BG, fg=DIM, font=("Segoe UI", 9), wraplength=410, justify="left")
