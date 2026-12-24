@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from ctypes import wintypes
 from tkinter import messagebox
@@ -29,10 +30,15 @@ ACCENT = "#2d5fa8"
 NIM_ADD = 0x00
 NIM_MODIFY = 0x01
 NIM_DELETE = 0x02
+NIM_SETVERSION = 0x04
 WM_CLOSE = 0x0010
 WM_LBUTTONUP = 0x0202
 WM_LBUTTONDBLCLK = 0x0203
 WM_RBUTTONUP = 0x0205
+WM_HOTKEY = 0x0312
+HOTKEY_ID = 1
+MOD_CTRL_ALT = 0x0002 | 0x0001  # MOD_ALT | MOD_CONTROL
+VK_K = 0x4B
 GWLP_WNDPROC = -4
 TPM_RIGHTBUTTON = 0x0002
 TPM_RETURNCMD = 0x0100
@@ -221,19 +227,118 @@ class Launcher:
             nid.uCallbackMessage = self._tray_msg
             nid.hIcon = self._hicon
             nid.szTip = "air-keyboard"
-            nid.uVersion = 3
+            nid.uVersion = 4
             self._nid = nid
-            if not shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid)):
+            # Win10/11 推荐先显式设版本再添加，避免 cbSize 与 uVersion 组合歧义
+            shell32.Shell_NotifyIconW(NIM_SETVERSION, ctypes.byref(nid))
+            add_ok = shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid))
+            self._tray_log("NIM_ADD -> %s, hwnd=%s" % (add_ok, self._hwnd))
+            if not add_ok:
                 return
             self._wndproc = ctypes.WINFUNCTYPE(ctypes.c_long, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, ctypes.c_longlong)
             self._wndproc_ref = self._wndproc(self._on_wndproc)
             self._orig_proc = user32.SetWindowLongPtrW(self._hwnd, GWLP_WNDPROC, self._wndproc_ref)
+            hot_ok = user32.RegisterHotKey(self._hwnd, HOTKEY_ID, MOD_CTRL_ALT, VK_K)
+            self._tray_log("RegisterHotKey Ctrl+Alt+K -> %s" % hot_ok)
             self.tray_ok = True
-        except Exception:
+            threading.Thread(target=self._promote_tray_icon, daemon=True).start()
+        except Exception as exc:
             self.tray_ok = False
+            self._tray_log("setup exception: %r" % exc)
 
+
+    def _single_instance(self):
+        """单实例：已有实例在跑时，通过命名事件通知它恢复面板，本进程直接退出。
+
+        这样「再次双击桌面快捷方式」也能唤回面板，不依赖托盘图标是否可见。
+        """
+        try:
+            k32 = ctypes.windll.kernel32
+            self._mutex = k32.CreateMutexW(None, 0, "air-keyboard-launcher")
+            if k32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+                ev = k32.OpenEventW(0x0002, 0, "airk-restore")  # EVENT_MODIFY_STATE
+                if ev:
+                    k32.SetEvent(ev)
+                return True
+            self._restore_ev = k32.CreateEventW(None, 0, 0, "airk-restore")
+            threading.Thread(target=self._wait_restore, daemon=True).start()
+            return False
+        except Exception:
+            return False
+
+    def _wait_restore(self):
+        try:
+            k32 = ctypes.windll.kernel32
+            ev = k32.OpenEventW(0x001F0001, 0, "airk-restore")
+            while not self._quitting:
+                if k32.WaitForSingleObject(ev, 500) == 0:
+                    self._restore()
+                    k32.ResetEvent(ev)
+        except Exception:
+            pass
+    def _tray_log(self, msg):
+        try:
+            path = os.path.join(os.environ.get("TEMP", "."), "airk-tray.log")
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(msg + "\n")
+        except Exception:
+            pass
+
+    def _promote_tray_icon(self):
+        """Win11 22H2+：新托盘图标默认 IsPromoted=0（进 ^ 溢出菜单）。
+
+        轮询 NotifyIconSettings 里 ExecutablePath 匹配本进程的子键，把 IsPromoted 置 1，
+        让图标直接显示在任务栏托盘（只动自己的子键，不改全局策略）。
+        """
+        try:
+            import winreg
+            base = r"Control Panel\NotifyIconSettings"
+            target = os.path.normcase(sys.executable)
+            deadline = time.time() + 10
+            while time.time() < deadline:
+                matched = 0
+                changed = False
+                try:
+                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, base) as root:
+                        names = []
+                        i = 0
+                        while True:
+                            try:
+                                names.append(winreg.EnumKey(root, i))
+                                i += 1
+                            except OSError:
+                                break
+                        for name in names:
+                            try:
+                                with winreg.OpenKey(root, name, 0, winreg.KEY_WRITE) as k:
+                                    try:
+                                        exe, _ = winreg.QueryValueEx(k, "ExecutablePath")
+                                    except OSError:
+                                        continue
+                                    if os.path.normcase(exe or "") != target:
+                                        continue
+                                    matched += 1
+                                    try:
+                                        cur, _ = winreg.QueryValueEx(k, "IsPromoted")
+                                    except OSError:
+                                        cur = 0
+                                    if cur != 1:
+                                        winreg.SetValueEx(k, "IsPromoted", 0, winreg.REG_DWORD, 1)
+                                        changed = True
+                            except OSError:
+                                continue
+                except OSError:
+                    pass
+                if matched and not changed:
+                    return
+                time.sleep(0.5)
+        except Exception:
+            pass
     def _on_wndproc(self, hwnd, msg, wp, lp):
         user32 = self._user32
+        if msg == WM_HOTKEY and wp == HOTKEY_ID:
+            self._restore()
+            return 1
         if msg == self._tray_msg:
             if lp == WM_RBUTTONUP:
                 self._show_menu()
@@ -273,6 +378,11 @@ class Launcher:
     def _quit(self):
         self._quitting = True
         self.stop()
+        if self.tray_ok:
+            try:
+                self._user32.UnregisterHotKey(self._hwnd, HOTKEY_ID)
+            except Exception:
+                pass
         if self.tray_ok:
             try:
                 self._shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(self._nid))
@@ -318,5 +428,8 @@ class Launcher:
 
 
 if __name__ == "__main__":
-    Launcher().run()
+    app = Launcher()
+    if app._single_instance():
+        sys.exit(0)
+    app.run()
 
