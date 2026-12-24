@@ -35,6 +35,7 @@ class El {
     this.dataset = {};
     this.value = "";
     this.id = "";
+    this.style = {};
     this.classList = new ClassList(this);
   }
   get className() { return this._className; }
@@ -108,9 +109,16 @@ function sameMsg(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
 
 // ---------- 1. 键盘构建 ----------
 const keyboard = byId["keyboard"];
-check("键盘区构建（F 行 + 6 行）", keyboard.children.length === 7, "实际 " + keyboard.children.length);
+check("键盘区构建（导航行 + F 行 + 5 行）", keyboard.children.length === 7, "实际 " + keyboard.children.length);
 check("F1-F12 折叠行存在", !!documentStub.getElementById("frow"));
 check("按键元素 >= 60 个", allEls.filter((e) => e.dataset && e.dataset.code).length >= 60);
+// ANSI 结构断言（对齐用户物理键盘排版）
+const krows = keyboard.children.slice(2);
+check("ANSI：数字行尾 Backspace", krows[0].children[krows[0].children.length - 1].dataset.code === "Backspace");
+check("ANSI：第二行行首 Tab", krows[1].children[0].dataset.code === "Tab");
+check("ANSI：第三行行尾 Enter", krows[2].children[krows[2].children.length - 1].dataset.code === "Enter");
+check("ANSI：第四行双 Shift", krows[3].children[0].dataset.code === "ShiftLeft" && krows[3].children[krows[3].children.length - 1].dataset.code === "ShiftRight");
+check("ANSI：底行含 Fn 呼出键", krows[4].children.some((c) => c.dataset.code === "FTOGGLE"));
 
 // ---------- 2. 自动连接 ----------
 check("按页面主机名自动连接", FakeWS.instances.length === 1 && FakeWS.instances[0].url === "ws://127.0.0.1:8765/ws",
@@ -160,10 +168,11 @@ check("Enter 回显换行", byId["echo-text"].textContent === "qAch\n", JSON.str
 
 // ---------- 8. F 行开关 ----------
 const frow = documentStub.getElementById("frow");
+const navrowEl = documentStub.getElementById("navrow");
 ptr(findKey("FTOGGLE"), "pointerdown");
-check("F 行展开", frow.classList.contains("visible"));
+check("Fn 呼出：F 行展开且导航行隐藏", frow.classList.contains("visible") && navrowEl.classList.contains("hidden"));
 ptr(findKey("FTOGGLE"), "pointerdown");
-check("F 行收起", !frow.classList.contains("visible"));
+check("Fn 收起：F 行隐藏且导航行恢复", !frow.classList.contains("visible") && !navrowEl.classList.contains("hidden"));
 // ---------- 9. 断线与自动重连 ----------
 ws.close();
 check("断线安排重试定时器", timers.timeouts.length === 1);

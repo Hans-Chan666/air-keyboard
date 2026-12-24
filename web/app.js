@@ -102,14 +102,27 @@ function stopHeartbeat() {
 
 connectBtn.addEventListener("click", connect);
 hostInput.addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
-// ---------- 键盘布局（横屏六行，按交接文档分区） ----------
-// key(label, code, char, shiftChar, cls)
-function key(label, code, char, shift, cls) {
-  return { label: label, code: code, char: char || null, shift: shift || null, cls: cls || "" };
+// ---------- 键盘布局（ANSI 全尺寸横屏，按用户物理键盘排版；F 行可呼出） ----------
+// key(label, code, char, shiftChar, cls, widthUnit)
+function key(label, code, char, shift, cls, w) {
+  return { label: label, code: code, char: char || null, shift: shift || null, cls: cls || "", w: w || 1 };
 }
 
+const NAV_KEYS = [ // 折叠态顶行：Esc 常驻 + 编辑导航键（写提示词常用）
+  key("Esc", "Escape", null, null, "mod", 1),
+  key("Del", "Delete", null, null, "mod", 1),
+  key("Home", "Home", null, null, "mod", 1),
+  key("End", "End", null, null, "mod", 1),
+  key("PgUp", "PageUp", null, null, "mod", 1),
+  key("PgDn", "PageDown", null, null, "mod", 1),
+  key("←", "ArrowLeft", null, null, "mod", 1),
+  key("↑", "ArrowUp", null, null, "mod", 1),
+  key("↓", "ArrowDown", null, null, "mod", 1),
+  key("→", "ArrowRight", null, null, "mod", 1),
+];
+
 const ROWS = [
-  [ // 第 1 行：数字与符号
+  [ // 第 1 行：数字与符号 + Backspace
     key("`", "Backquote", "`", "~"),
     key("1", "Digit1", "1", "!"),
     key("2", "Digit2", "2", "@"),
@@ -123,66 +136,63 @@ const ROWS = [
     key("0", "Digit0", "0", ")"),
     key("-", "Minus", "-", "_"),
     key("=", "Equal", "=", "+"),
+    key("Backspace", "Backspace", null, null, "mod wider", 2),
   ],
-  [ // 第 2-4 行：QWERTY 字母
-    key("q", "KeyQ", "q", "Q"),
-    key("w", "KeyW", "w", "W"),
-    key("e", "KeyE", "e", "E"),
-    key("r", "KeyR", "r", "R"),
-    key("t", "KeyT", "t", "T"),
-    key("y", "KeyY", "y", "Y"),
-    key("u", "KeyU", "u", "U"),
-    key("i", "KeyI", "i", "I"),
-    key("o", "KeyO", "o", "O"),
-    key("p", "KeyP", "p", "P"),
+  [ // 第 2 行：Tab + QWERTY
+    key("Tab", "Tab", null, null, "mod", 1.5),
+    key("Q", "KeyQ", "q", "Q"),
+    key("W", "KeyW", "w", "W"),
+    key("E", "KeyE", "e", "E"),
+    key("R", "KeyR", "r", "R"),
+    key("T", "KeyT", "t", "T"),
+    key("Y", "KeyY", "y", "Y"),
+    key("U", "KeyU", "u", "U"),
+    key("I", "KeyI", "i", "I"),
+    key("O", "KeyO", "o", "O"),
+    key("P", "KeyP", "p", "P"),
     key("[", "BracketLeft", "[", "{"),
     key("]", "BracketRight", "]", "}"),
-    key("\\", "Backslash", "\\", "|"),
+    key("\\", "Backslash", "\\", "|", "mod", 1.5),
   ],
-  [
-    key("Caps", "CapsLock", null, null, "mod wide"),
-    key("a", "KeyA", "a", "A"),
-    key("s", "KeyS", "s", "S"),
-    key("d", "KeyD", "d", "D"),
-    key("f", "KeyF", "f", "F"),
-    key("g", "KeyG", "g", "G"),
-    key("h", "KeyH", "h", "H"),
-    key("j", "KeyJ", "j", "J"),
-    key("k", "KeyK", "k", "K"),
-    key("l", "KeyL", "l", "L"),
+  [ // 第 3 行：Caps + Home 行字母 + Enter
+    key("Caps", "CapsLock", null, null, "mod", 1.75),
+    key("A", "KeyA", "a", "A"),
+    key("S", "KeyS", "s", "S"),
+    key("D", "KeyD", "d", "D"),
+    key("F", "KeyF", "f", "F"),
+    key("G", "KeyG", "g", "G"),
+    key("H", "KeyH", "h", "H"),
+    key("J", "KeyJ", "j", "J"),
+    key("K", "KeyK", "k", "K"),
+    key("L", "KeyL", "l", "L"),
     key(";", "Semicolon", ";", ":"),
-    key("'", "Quote", "'", "\"", "wide"),
+    key("'", "Quote", "'", "\"", "mod", 1),
+    key("Enter", "Enter", null, null, "mod wider", 2.25),
   ],
-  [
-    key("Shift", "ShiftLeft", null, null, "mod wide"),
-    key("z", "KeyZ", "z", "Z"),
-    key("x", "KeyX", "x", "X"),
-    key("c", "KeyC", "c", "C"),
-    key("v", "KeyV", "v", "V"),
-    key("b", "KeyB", "b", "B"),
-    key("n", "KeyN", "n", "N"),
-    key("m", "KeyM", "m", "M"),
+  [ // 第 4 行：双 Shift + ZXCV 行
+    key("Left Shift", "ShiftLeft", null, null, "mod", 2.25),
+    key("Z", "KeyZ", "z", "Z"),
+    key("X", "KeyX", "x", "X"),
+    key("C", "KeyC", "c", "C"),
+    key("V", "KeyV", "v", "V"),
+    key("B", "KeyB", "b", "B"),
+    key("N", "KeyN", "n", "N"),
+    key("M", "KeyM", "m", "M"),
     key(",", "Comma", ",", "<"),
     key(".", "Period", ".", ">"),
-    key("/", "Slash", "/", "?", "wide"),
+    key("/", "Slash", "/", "?", "mod", 1),
+    key("Right Shift", "ShiftRight", null, null, "mod", 2.75),
   ],
-  [ // 第 5 行：修饰键、空格、方向键
-    key("Ctrl", "ControlLeft", null, null, "mod wide"),
-    key("Win", "MetaLeft", null, null, "mod wide"),
-    key("Alt", "AltLeft", null, null, "mod wide"),
-    key("空格", "Space", " ", null, "space"),
-    key("←", "ArrowLeft", null, null, "mod"),
-    key("↑", "ArrowUp", null, null, "mod"),
-    key("↓", "ArrowDown", null, null, "mod"),
-    key("→", "ArrowRight", null, null, "mod"),
-  ],
-  [ // 第 6 行：功能键区
-    key("Esc", "Escape", null, null, "mod"),
-    key("Tab", "Tab", null, null, "mod"),
-    key("F1-F12", "FTOGGLE", null, null, "mod wider"),
-    key("Backspace", "Backspace", null, null, "mod wider"),
-    key("Enter", "Enter", null, null, "mod wider"),
-    key("Del", "Delete", null, null, "mod"),
+  [ // 第 5 行：修饰键 + 空格 + Fn 呼出 F 行
+    key("Left Ctrl", "ControlLeft", null, null, "mod", 1.25),
+    key("Left Win", "MetaLeft", null, null, "mod", 1.25),
+    key("Left Alt", "AltLeft", null, null, "mod", 1.25),
+    key("Space", "Space", " ", null, "space", 4.75),
+    key("Right Alt", "AltRight", null, null, "mod", 1.25),
+    key("Right Win", "MetaRight", null, null, "mod", 1.25),
+    key("Menu", "ContextMenu", null, null, "mod", 1.25),
+    key("Right Ctrl", "ControlRight", null, null, "mod", 1.25),
+    key("Fn", "FTOGGLE", null, null, "mod fn", 1.5),
   ],
 ];
 
@@ -195,18 +205,38 @@ function makeKeyEl(k) {
   el.className = ("key " + k.cls).trim();
   el.textContent = k.label;
   el.dataset.code = k.code;
+  if (el.style) el.style.flexGrow = String(k.w);
   keyEls.set(k.code, el);
   keyByCode.set(k.code, k);
+  el.addEventListener("pointerdown", (e) => onKeyPointerDown(e, k));
+  el.addEventListener("pointerup", (e) => onKeyPointerUp(e, k));
+  el.addEventListener("pointercancel", (e) => onKeyPointerUp(e, k));
   return el;
 }
 
 function buildKeyboard() {
+  // 顶行两态：折叠态 = 导航行（Esc 常驻 + 编辑键）；Fn 呼出后 = Esc + F1-F12
+  const navrow = document.createElement("div");
+  navrow.id = "navrow";
+  navrow.className = "krow";
+  for (const k of NAV_KEYS) navrow.appendChild(makeKeyEl(k));
+  const navSpacer = document.createElement("div");
+  navSpacer.style.flexGrow = "5";
+  navrow.appendChild(navSpacer);
+  keyboardEl.appendChild(navrow);
+
   const frow = document.createElement("div");
   frow.id = "frow";
+  frow.appendChild(makeKeyEl(key("Esc", "Escape", null, null, "mod")));
   for (let i = 1; i <= 12; i++) {
-    frow.appendChild(makeKeyEl(key("F" + i, "F" + i, null, null, "mod")));
+    const cls = i === 5 || i === 9 ? "mod fgroup" : "mod";
+    frow.appendChild(makeKeyEl(key("F" + i, "F" + i, null, null, cls)));
   }
+  const fSpacer = document.createElement("div");
+  fSpacer.style.flexGrow = "2";
+  frow.appendChild(fSpacer);
   keyboardEl.appendChild(frow);
+
   for (const row of ROWS) {
     const rowEl = document.createElement("div");
     rowEl.className = "krow";
@@ -217,7 +247,9 @@ function buildKeyboard() {
 
 function toggleFRow() {
   const frow = document.getElementById("frow");
+  const navrow = document.getElementById("navrow");
   if (frow) frow.classList.toggle("visible");
+  if (navrow) navrow.classList.toggle("hidden");
 }
 
 // ---------- 按键事件 ----------
@@ -282,14 +314,6 @@ function onKeyPointerUp(e, k) {
   send({ type: "key_up", code: k.code });
 }
 
-function bindKeys() {
-  for (const [code, el] of keyEls) {
-    const k = keyByCode.get(code);
-    el.addEventListener("pointerdown", (e) => onKeyPointerDown(e, k));
-    el.addEventListener("pointerup", (e) => onKeyPointerUp(e, k));
-    el.addEventListener("pointercancel", (e) => onKeyPointerUp(e, k));
-  }
-}
 
 // ---------- 回显显示条（阶段一只读；阶段三升级为可编辑输入框） ----------
 function echoAppend(ch) {
@@ -375,7 +399,6 @@ touchpadEl.addEventListener("contextmenu", (e) => e.preventDefault());
 
 // ---------- 启动 ----------
 buildKeyboard();
-bindKeys();
 
 (function init() {
   const saved = localStorage.getItem("airk-host");

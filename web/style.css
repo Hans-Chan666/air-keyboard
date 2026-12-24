@@ -61,6 +61,8 @@ body {
 .key.wide { flex-grow: 1.6; }
 .key.wider { flex-grow: 2.2; }
 .key.space { flex-grow: 5; }
+.key.fgroup { margin-left: 12px; }
+.hidden { display: none; }
 
 /* 触控板区（约 30%） */
 #touchpad {
