@@ -328,6 +328,28 @@ const REPEAT_DELAY = 400;
 const REPEAT_INTERVAL = 60;
 const repeatState = new Map();
 
+// 游戏模式按住重发：游戏按「按键事件」响应时，按住期间周期重发同一 key_down
+// （状态驱动的游戏收到重复 down 无害；事件驱动的游戏等于连续步进）。
+const gameRepeat = new Map();
+
+function startGameRepeat(k) {
+  if (!gameMode) return;
+  stopGameRepeat(k);
+  const st = { delayTimer: null, intervalTimer: null };
+  gameRepeat.set(k.code, st);
+  st.delayTimer = setTimeout(() => {
+    st.intervalTimer = setInterval(() => send({ type: "key_down", code: k.code, game: true }), 60);
+  }, 250);
+}
+
+function stopGameRepeat(k) {
+  const st = gameRepeat.get(k.code);
+  if (!st) return;
+  if (st.delayTimer) clearTimeout(st.delayTimer);
+  if (st.intervalTimer) clearInterval(st.intervalTimer);
+  gameRepeat.delete(k.code);
+}
+
 function startRepeat(k) {
   if (!REPEAT_CODES.has(k.code)) return;
   stopRepeat(k);
@@ -338,6 +360,7 @@ function startRepeat(k) {
     st.intervalTimer = setInterval(() => {
       sendKey(k.code, "key_up");
       sendKey(k.code, "key_down");
+      if (k.code === "Backspace" && !imeMode) echoBackspace();
     }, REPEAT_INTERVAL);
   }, REPEAT_DELAY);
 }
@@ -373,7 +396,8 @@ function onKeyPointerDown(e, k) {
     else if (k.code === "Backspace") echoBackspace();
     else if (k.code === "Enter") echoAppend("\n");
   }
-  startRepeat(k);
+  if (gameMode) startGameRepeat(k);
+  else startRepeat(k);
   send(msg);
 }
 
@@ -381,6 +405,7 @@ function onKeyPointerUp(e, k) {
   e.preventDefault();
   if (k.code === "FTOGGLE") return;
   stopRepeat(k);
+  stopGameRepeat(k);
   const modName = MOD_CODES[k.code];
   if (modName) {
     modState[modName] = false;

@@ -471,10 +471,14 @@ class Launcher:
 
     def _poll_status(self):
         running = self.proc is not None and self.proc.poll() is None
-        if not running and self._elev_managed and self.proc is None:
-            running = port_busy(int(self.port_var.get().strip() or DEFAULT_PORT))
+        external = False
+        if not running and self.proc is None:
+            # 端口被占但非本面板子进程：提权/外部实例在跑（游戏模式常见）
+            external = port_busy(int(self.port_var.get().strip() or DEFAULT_PORT))
         if running:
             self.status_lbl.config(text="● 运行中  " + self.url_lbl.cget("text"), fg=OK)
+        elif external:
+            self.status_lbl.config(text="● 运行中（外部/提权服务，非本面板拉起）  " + self.url_lbl.cget("text"), fg=OK)
         else:
             if self.proc is not None:
                 self.proc = None
