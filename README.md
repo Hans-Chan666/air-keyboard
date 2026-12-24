@@ -24,7 +24,7 @@
 
 ## 运行（电脑端）
 
-需要 Python 3.9+。双击 start-server.cmd 一键启动。或手动在项目根目录执行：
+需要 Python 3.9+。推荐入口：双击桌面快捷方式「air-keyboard 启动器」打开面板（launcher.py）→ 点「启动服务」；点右上角 × 最小化到系统托盘（服务继续运行），托盘图标右键菜单：显示面板 / 停止服务 / 退出（托盘为纯 ctypes Win32 Shell_NotifyIcon 实现，零依赖）。也可双击 start-server.cmd 无界面启动，或手动在项目根目录执行：
 
     python -m server
 
