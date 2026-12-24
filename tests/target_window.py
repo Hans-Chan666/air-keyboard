@@ -1,10 +1,11 @@
 """回环测试目标窗口：Tkinter 文本框，内容实时落盘，供自动化断言。
 用法：python tests/target_window.py [输出文件路径]
 """
+import os
 import sys
 import tkinter as tk
 
-OUT = sys.argv[1] if len(sys.argv) > 1 else r"tests\target_content.txt"
+OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "target_content.txt")
 
 
 def main():
