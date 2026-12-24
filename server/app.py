@@ -127,6 +127,11 @@ class KeyState:
             inject.key_event(vk, True, extended=code in keymap.EXTENDED_KEYS)
 
     def reset(self):
+        """连接断开/重置时补发 key_up，防止游戏侧按键卡住。"""
+        for code in list(self.vk_held):
+            vk = keymap.VK_CODE_MAP.get(code)
+            if vk is not None:
+                inject.key_event(vk, True, extended=code in keymap.EXTENDED_KEYS)
         self.vk_held.clear()
 
 
@@ -214,7 +219,10 @@ async def handle_connection(reader, writer):
             pass
         finally:
             heartbeat.cancel()
-            state.reset()
+            try:
+                state.reset()
+            except Exception:
+                pass
             conn.close()
             log(f"client disconnected: {peer}")
         return

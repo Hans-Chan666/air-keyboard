@@ -396,7 +396,8 @@ function onKeyPointerDown(e, k) {
     else if (k.code === "Backspace") echoBackspace();
     else if (k.code === "Enter") echoAppend("\n");
   }
-  if (gameMode) startGameRepeat(k);
+  // VK 通道（游戏模式 / 中文开）按住用 down 重发模拟 OS 自动重复；文本通道保持 burst 对重复
+  if (gameMode || imeMode) startGameRepeat(k);
   else startRepeat(k);
   send(msg);
 }
