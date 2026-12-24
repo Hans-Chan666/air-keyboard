@@ -257,18 +257,14 @@ class TOKEN_ELEVATION(ctypes.Structure):
 
 
 def is_elevated() -> bool:
-    """进程是否以管理员权限运行（UIPI 判定用：低完整性进程无法注入高完整性窗口）。"""
+    """进程是否以管理员权限运行（UIPI 判定用：低完整性进程无法注入高完整性窗口）。
+
+    用 shell32.IsUserAnAdmin：UAC 受限令牌不含 Administrators 组，提权后才有；
+    比自拼 token API 稳（token 路线在本机环境出现过提权仍误报 False）。
+    """
     try:
-        k32 = ctypes.windll.kernel32
-        adv = ctypes.windll.advapi32
-        k32.GetCurrentProcess.restype = wintypes.HANDLE  # 不置位则 64 位句柄被截断
-        tok = wintypes.HANDLE()
-        if not adv.OpenProcessToken(k32.GetCurrentProcess(), 0x0008, ctypes.byref(tok)):
-            return False
-        elev = TOKEN_ELEVATION()
-        size = wintypes.DWORD()
-        ok = adv.GetTokenInformation(tok, 20, ctypes.byref(elev), ctypes.sizeof(elev), ctypes.byref(size))
-        k32.CloseHandle(tok)
-        return bool(ok and elev.TokenIsElevated)
+        shell32 = ctypes.windll.shell32
+        shell32.IsUserAnAdmin.restype = wintypes.BOOL
+        return bool(shell32.IsUserAnAdmin())
     except Exception:
         return False
