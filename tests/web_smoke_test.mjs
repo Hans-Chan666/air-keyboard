@@ -22,7 +22,7 @@ class ClassList {
   sync() { this.el._className = [...this.set].join(" "); }
   add(...c) { c.forEach((x) => this.set.add(x)); this.sync(); }
   remove(...c) { c.forEach((x) => this.set.delete(x)); this.sync(); }
-  toggle(c) { if (this.set.has(c)) this.set.delete(c); else this.set.add(c); this.sync(); }
+  toggle(c, force) { const want = force === undefined ? !this.set.has(c) : force; if (want) this.set.add(c); else this.set.delete(c); this.sync(); }
   contains(c) { return this.set.has(c); }
 }
 class El {
@@ -52,7 +52,7 @@ class El {
 }
 const allEls = [];
 const byId = {};
-for (const id of ["conn-state", "latency", "host-input", "connect-btn", "echo-text", "keyboard", "touchpad"]) {
+for (const id of ["conn-state", "latency", "host-input", "connect-btn", "echo-text", "keyboard", "ime-btn"]) {
   const el = new El("div");
   el.id = id;
   byId[id] = el;
@@ -182,39 +182,34 @@ const ws2 = FakeWS.instances[1];
 ws2.open();
 check("重连后状态恢复", byId["conn-state"].textContent === "已连接");
 
-// ---------- 10. 触控板：单指拖动 ----------
-const tp = byId["touchpad"];
-ptr(tp, "pointerdown", { clientX: 100, clientY: 100 });
-ptr(tp, "pointermove", { clientX: 110, clientY: 105 });
-check("单指拖动发 mouse_move", sameMsg(lastSent(), { type: "mouse_move", dx: 10, dy: 5 }), JSON.stringify(lastSent()));
-ptr(tp, "pointermove", { clientX: 120, clientY: 100 });
-check("拖动发增量位移", sameMsg(lastSent(), { type: "mouse_move", dx: 10, dy: -5 }), JSON.stringify(lastSent()));
-ptr(tp, "pointerup", { clientX: 120, clientY: 100 });
-check("拖动后不触发点击", !ws2.sent.some((m) => m.type === "mouse_click"));
+// ---------- 10. 长按重复 ----------
+ptr(findKey("Backspace"), "pointerdown");
+check("Backspace 首按发 key_down", sameMsg(lastSent(), { type: "key_down", code: "Backspace" }), JSON.stringify(lastSent()));
+const repTimerIdx = timers.timeouts.length - 1;
+check("长按延迟定时器已登记（400ms）", timers.timeouts[repTimerIdx] && timers.timeouts[repTimerIdx].ms === 400);
+timers.timeouts[repTimerIdx].fn();
+const repIntIdx = timers.intervals.length - 1;
+check("重复间隔定时器已登记（60ms）", timers.intervals[repIntIdx] && timers.intervals[repIntIdx].ms === 60);
+timers.intervals[repIntIdx].fn();
+timers.intervals[repIntIdx].fn();
+check("重复发完整按下-抬起对", sameMsg(ws2.sent.slice(-4), [
+  { type: "key_up", code: "Backspace" }, { type: "key_down", code: "Backspace" },
+  { type: "key_up", code: "Backspace" }, { type: "key_down", code: "Backspace" },
+]), JSON.stringify(ws2.sent.slice(-4)));
+ptr(findKey("Backspace"), "pointerup");
+check("抬起停止重复并发 key_up", sameMsg(lastSent(), { type: "key_up", code: "Backspace" }) && timers.intervals.length === repIntIdx);
 
-// ---------- 11. 触控板：单指轻点 ----------
-ptr(tp, "pointerdown", { clientX: 200, clientY: 200 });
-ptr(tp, "pointerup", { clientX: 200, clientY: 200 });
-check("单指轻点 -> 左键", sameMsg(lastSent(), { type: "mouse_click", button: "left" }), JSON.stringify(lastSent()));
-
-// ---------- 12. 触控板：双指轻点 ----------
-ptr(tp, "pointerdown", { pointerId: 11, clientX: 300, clientY: 300 });
-ptr(tp, "pointerdown", { pointerId: 12, clientX: 350, clientY: 300 });
-ptr(tp, "pointerup", { pointerId: 11, clientX: 300, clientY: 300 });
-ptr(tp, "pointerup", { pointerId: 12, clientX: 350, clientY: 300 });
-check("双指轻点 -> 右键", sameMsg(lastSent(), { type: "mouse_click", button: "right" }), JSON.stringify(lastSent()));
-
-// ---------- 13. 触控板：双指滚动 ----------
-ptr(tp, "pointerdown", { pointerId: 21, clientX: 400, clientY: 400 });
-ptr(tp, "pointerdown", { pointerId: 22, clientX: 450, clientY: 400 });
-ptr(tp, "pointermove", { pointerId: 21, clientX: 400, clientY: 380 });
-ptr(tp, "pointermove", { pointerId: 21, clientX: 400, clientY: 355 });
-check("双指上滑 -> 滚动 delta 为负", lastSent() && lastSent().type === "mouse_scroll" && lastSent().delta === -1, JSON.stringify(lastSent()));
-ptr(tp, "pointerup", { pointerId: 21 });
-ptr(tp, "pointerup", { pointerId: 22 });
-ptr(tp, "pointerdown", { pointerId: 31, clientX: 500, clientY: 500 });
-ptr(tp, "pointerup", { pointerId: 31, clientX: 500, clientY: 500 });
-check("滚动结束后手势状态重置", sameMsg(lastSent(), { type: "mouse_click", button: "left" }), JSON.stringify(lastSent()));
+// ---------- 11. 中文（IME）开关 ----------
+const imeBtnEl = byId["ime-btn"];
+imeBtnEl.dispatch("click", {});
+check("IME 开关打开有高亮", imeBtnEl.classList.contains("on"));
+ptr(findKey("KeyQ"), "pointerdown");
+check("IME 模式字符键不带 char", sameMsg(lastSent(), { type: "key_down", code: "KeyQ" }), JSON.stringify(lastSent()));
+ptr(findKey("KeyQ"), "pointerup");
+imeBtnEl.dispatch("click", {});
+ptr(findKey("KeyQ"), "pointerdown");
+check("关闭后恢复带 char", sameMsg(lastSent(), { type: "key_down", code: "KeyQ", char: "q" }), JSON.stringify(lastSent()));
+ptr(findKey("KeyQ"), "pointerup");
 
 console.log("RESULT: " + passed + "/" + (passed + failed) + " passed");
 process.exit(failed === 0 ? 0 : 1);

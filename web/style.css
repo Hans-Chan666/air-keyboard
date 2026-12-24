@@ -43,8 +43,8 @@ body {
 #echo-caret { display: inline-block; width: 2px; height: 1.1em; background: #7ce38b; vertical-align: text-bottom; animation: blink 1s step-end infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 
-/* 键盘区（约 50%） */
-#keyboard { flex: 0 0 50%; display: flex; flex-direction: column; gap: 5px; }
+/* 键盘区（占满剩余空间；触控板已移除） */
+#keyboard { flex: 1 1 auto; display: flex; flex-direction: column; gap: 5px; min-height: 0; }
 #frow { display: none; flex: 1; gap: 5px; }
 #frow.visible { display: flex; }
 .krow { flex: 1; display: flex; gap: 5px; }
@@ -64,17 +64,11 @@ body {
 .key.fgroup { margin-left: 12px; }
 .hidden { display: none; }
 
-/* 触控板区（约 30%） */
-#touchpad {
-  flex: 0 0 30%; position: relative;
-  background: #1c1f26; border: 1px solid #2c303a; border-radius: 12px;
-  touch-action: none;
+#ime-btn {
+  background: #23262e; border: 1px solid #3a3f4a; color: #cfd4dd;
+  border-radius: 6px; padding: 6px 12px; font-size: 13px; font-weight: 600;
 }
-#touchpad-hint {
-  position: absolute; left: 0; right: 0; top: 50%;
-  transform: translateY(-50%);
-  text-align: center; color: #4b5261; font-size: 13px; pointer-events: none;
-}
+#ime-btn.on { background: #2d5fa8; color: #fff; border-color: #2d5fa8; }
 
 /* 竖屏提示（键盘以横屏使用为宜） */
 @media (orientation: portrait) {

@@ -16,7 +16,6 @@ const hostInput = document.getElementById("host-input");
 const connectBtn = document.getElementById("connect-btn");
 const echoTextEl = document.getElementById("echo-text");
 const keyboardEl = document.getElementById("keyboard");
-const touchpadEl = document.getElementById("touchpad");
 
 // ---------- 发送 ----------
 function send(obj) {
@@ -102,6 +101,13 @@ function stopHeartbeat() {
 
 connectBtn.addEventListener("click", connect);
 hostInput.addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
+const imeBtn = document.getElementById("ime-btn");
+if (imeBtn) {
+  imeBtn.addEventListener("click", () => {
+    imeMode = !imeMode;
+    imeBtn.classList.toggle("on", imeMode);
+  });
+}
 // ---------- 键盘布局（ANSI 全尺寸横屏，按用户物理键盘排版；F 行可呼出） ----------
 // key(label, code, char, shiftChar, cls, widthUnit)
 function key(label, code, char, shift, cls, w) {
@@ -274,6 +280,40 @@ function charOf(k) {
   return (modState.shift && k.shift) ? k.shift : k.char;
 }
 
+// 中文开关：开 = 字符键发原始键码（电脑输入法出候选，候选窗在电脑端）；关 = Unicode 直注绕过输入法
+let imeMode = false;
+
+// 长按重复：退格/删除/方向/编辑键按住后先延迟再连续发完整按下-抬起对
+const REPEAT_CODES = new Set([
+  "Backspace", "Delete", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
+  "Home", "End", "PageUp", "PageDown",
+]);
+const REPEAT_DELAY = 400;
+const REPEAT_INTERVAL = 60;
+const repeatState = new Map();
+
+function startRepeat(k) {
+  if (!REPEAT_CODES.has(k.code)) return;
+  stopRepeat(k);
+  const st = { delayTimer: null, intervalTimer: null, active: false };
+  repeatState.set(k.code, st);
+  st.delayTimer = setTimeout(() => {
+    st.active = true;
+    st.intervalTimer = setInterval(() => {
+      send({ type: "key_up", code: k.code });
+      send({ type: "key_down", code: k.code });
+    }, REPEAT_INTERVAL);
+  }, REPEAT_DELAY);
+}
+
+function stopRepeat(k) {
+  const st = repeatState.get(k.code);
+  if (!st) return;
+  if (st.delayTimer) clearTimeout(st.delayTimer);
+  if (st.intervalTimer) clearInterval(st.intervalTimer);
+  repeatState.delete(k.code);
+}
+
 function onKeyPointerDown(e, k) {
   e.preventDefault();
   try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
@@ -287,22 +327,23 @@ function onKeyPointerDown(e, k) {
   }
   const ch = charOf(k);
   const msg = { type: "key_down", code: k.code };
-  if (ch) {
-    msg.char = ch;
-    const mods = currentMods();
-    if (mods.length) msg.mods = mods;
-    echoAppend(ch);
-  } else if (k.code === "Backspace") {
-    echoBackspace();
-  } else if (k.code === "Enter") {
-    echoAppend("\n");
+  // IME 模式或非字符键：不带 char，服务端走 VK 路径
+  if (ch && !imeMode) msg.char = ch;
+  const mods = currentMods();
+  if (mods.length) msg.mods = mods;
+  if (!imeMode) {
+    if (ch) echoAppend(ch);
+    else if (k.code === "Backspace") echoBackspace();
+    else if (k.code === "Enter") echoAppend("\n");
   }
+  startRepeat(k);
   send(msg);
 }
 
 function onKeyPointerUp(e, k) {
   e.preventDefault();
   if (k.code === "FTOGGLE") return;
+  stopRepeat(k);
   const modName = MOD_CODES[k.code];
   if (modName) {
     modState[modName] = false;
@@ -329,73 +370,6 @@ function echoBackspace() {
 function renderEcho() {
   echoTextEl.textContent = echoBuffer;
 }
-
-// ---------- 触控板 ----------
-const padPointers = new Map();
-let scrollAccum = 0;
-let tapInfo = null;
-
-function padReset() {
-  padPointers.clear();
-  scrollAccum = 0;
-  tapInfo = null;
-}
-
-touchpadEl.addEventListener("pointerdown", (e) => {
-  e.preventDefault();
-  try { touchpadEl.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-  if (padPointers.size === 0) {
-    tapInfo = { count: 1, start: performance.now(), moved: false };
-  } else if (padPointers.size === 1 && tapInfo) {
-    tapInfo.count = 2;
-  }
-  padPointers.set(e.pointerId, {
-    startX: e.clientX, startY: e.clientY,
-    lastX: e.clientX, lastY: e.clientY,
-    moved: false,
-  });
-});
-
-touchpadEl.addEventListener("pointermove", (e) => {
-  const p = padPointers.get(e.pointerId);
-  if (!p) return;
-  e.preventDefault();
-  const dx = e.clientX - p.lastX;
-  const dy = e.clientY - p.lastY;
-  p.lastX = e.clientX;
-  p.lastY = e.clientY;
-  if (Math.abs(e.clientX - p.startX) > 6 || Math.abs(e.clientY - p.startY) > 6) {
-    p.moved = true;
-    if (tapInfo) tapInfo.moved = true;
-  }
-  if (padPointers.size === 1) {
-    if (dx !== 0 || dy !== 0) {
-      send({ type: "mouse_move", dx: Math.round(dx), dy: Math.round(dy) });
-    }
-  } else if (padPointers.size === 2) {
-    scrollAccum += dy;
-    if (Math.abs(scrollAccum) >= 40) {
-      const steps = Math.trunc(scrollAccum / 40);
-      scrollAccum -= steps * 40;
-      if (steps !== 0) send({ type: "mouse_scroll", delta: steps });
-    }
-  }
-});
-
-function padEnd(e) {
-  if (!padPointers.has(e.pointerId)) return;
-  padPointers.delete(e.pointerId);
-  // 还有手指按着：等全部抬起再统一判定（多指手势的 count 取手势期间最大值）
-  if (padPointers.size > 0) return;
-  if (tapInfo && !tapInfo.moved && performance.now() - tapInfo.start < 350) {
-    send({ type: "mouse_click", button: tapInfo.count >= 2 ? "right" : "left" });
-  }
-  padReset();
-}
-
-touchpadEl.addEventListener("pointerup", padEnd);
-touchpadEl.addEventListener("pointercancel", padEnd);
-touchpadEl.addEventListener("contextmenu", (e) => e.preventDefault());
 
 // ---------- 启动 ----------
 buildKeyboard();
