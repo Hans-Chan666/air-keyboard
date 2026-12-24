@@ -31,6 +31,9 @@ NIM_ADD = 0x00
 NIM_MODIFY = 0x01
 NIM_DELETE = 0x02
 NIM_SETVERSION = 0x04
+NIF_MESSAGE = 0x01
+NIF_ICON = 0x02
+NIF_TIP = 0x04
 WM_CLOSE = 0x0010
 WM_LBUTTONUP = 0x0202
 WM_LBUTTONDBLCLK = 0x0203
@@ -222,10 +225,14 @@ class Launcher:
             self._tray_msg = user32.RegisterWindowMessageW("AirKeyboardTrayIcon")
             icon_path = os.path.join(ROOT, "launcher.ico")
             self._hicon = user32.LoadImageW(None, icon_path, IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE)
+            self._tray_log("LoadImageW hicon=%s file=%s" % (self._hicon, icon_path))
             nid = NOTIFYICONDATAW()
             nid.cbSize = ctypes.sizeof(NOTIFYICONDATAW)
             nid.hWnd = self._hwnd
             nid.uID = 1
+            # uFlags 必须显式置位：缺 NIF_ICON 则图标不绘制（空白槽），
+            # 缺 NIF_MESSAGE 则托盘回调不送达（点击/右键无反应）。
+            nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP
             nid.uCallbackMessage = self._tray_msg
             nid.hIcon = self._hicon
             nid.szTip = "air-keyboard"
