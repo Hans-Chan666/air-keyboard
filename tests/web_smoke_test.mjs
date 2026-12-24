@@ -189,16 +189,16 @@ check("重连后状态恢复", byId["conn-state"].textContent === "已连接");
 ptr(findKey("Backspace"), "pointerdown");
 check("Backspace 首按发 key_down", sameMsg(lastSent(), { type: "key_down", code: "Backspace" }), JSON.stringify(lastSent()));
 const repTimerIdx = timers.timeouts.length - 1;
-check("长按延迟定时器已登记（400ms）", timers.timeouts[repTimerIdx] && timers.timeouts[repTimerIdx].ms === 400);
+check("长按延迟定时器已登记（500ms）", timers.timeouts[repTimerIdx] && timers.timeouts[repTimerIdx].ms === 500);
 timers.timeouts[repTimerIdx].fn();
 const repIntIdx = timers.intervals.length - 1;
 check("重复间隔定时器已登记（60ms）", timers.intervals[repIntIdx] && timers.intervals[repIntIdx].ms === 60);
 timers.intervals[repIntIdx].fn();
 timers.intervals[repIntIdx].fn();
-check("重复发完整按下-抬起对", sameMsg(ws2.sent.slice(-4), [
-  { type: "key_up", code: "Backspace" }, { type: "key_down", code: "Backspace" },
-  { type: "key_up", code: "Backspace" }, { type: "key_down", code: "Backspace" },
-]), JSON.stringify(ws2.sent.slice(-4)));
+check("按住重复只补 key_down(repeat 标记)", sameMsg(ws2.sent.slice(-2), [
+  { type: "key_down", code: "Backspace", repeat: true },
+  { type: "key_down", code: "Backspace", repeat: true },
+]), JSON.stringify(ws2.sent.slice(-2)));
 ptr(findKey("Backspace"), "pointerup");
 check("抬起停止重复并发 key_up", sameMsg(lastSent(), { type: "key_up", code: "Backspace" }) && timers.intervals.length === repIntIdx);
 

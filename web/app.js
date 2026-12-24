@@ -324,7 +324,7 @@ const REPEAT_CODES = new Set([
   "Backspace", "Delete", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
   "Home", "End", "PageUp", "PageDown",
 ]);
-const REPEAT_DELAY = 400;
+const REPEAT_DELAY = 500;
 const REPEAT_INTERVAL = 60;
 const repeatState = new Map();
 
@@ -339,8 +339,10 @@ function startRepeat(k) {
   st.delayTimer = setTimeout(() => {
     st.active = true;
     st.intervalTimer = setInterval(() => {
-      sendKey(k.code, "key_up");
-      sendKey(k.code, "key_down");
+      // 物理键盘自动重复语义：按住期间只补 down，up 只在松手发一次
+      const m = { type: "key_down", code: k.code, repeat: true };
+      if (gameMode) m.game = true;
+      send(m);
       if (!imeMode) {
         if (k.code === "Backspace") echoBackspace();
         else {

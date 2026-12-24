@@ -101,8 +101,14 @@ class KeyState:
         if char and not any(m in keymap.CTRL_ALT_MODS for m in mods):
             inject.text_inject(char)
             return
-        # 其余走 VK：组合键一次性 burst（按下->抬起），已按住的修饰键不重复按
+        # 其余走 VK。无修饰键用按住语义：按下发 down、松手发 up；按住期间客户端
+        # repeat 消息只补 down（模拟物理键盘自动重复）。游戏读「按住状态」，
+        # burst 对会让角色抽搐（2026-12-24 实测）。带修饰组合键保持一次性 burst。
         new_mods = [m for m in mods if m not in self.vk_held]
+        if not new_mods:
+            inject.key_event(vk, False, extended=ext)
+            self.vk_held.add(code)
+            return
         for m in new_mods:
             inject.key_event(keymap.VK_CODE_MAP[m], False, extended=m in keymap.EXTENDED_KEYS)
         inject.key_event(vk, False, extended=ext)
