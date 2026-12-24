@@ -1,0 +1,220 @@
+"""Windows 输入注入：Win32 SendInput（ctypes 实现，零第三方依赖）。
+
+约定：
+- 字符输入（含中文）走 KEYEVENTF_UNICODE 逐字符投递，绕过输入法，实现中英混输；
+  每字符之间 sleep(char_interval) 防丢字（交接文档风险 3）。
+- 功能键/组合键走虚拟键码（VK）路径。
+- 本模块为同步阻塞实现；异步服务端请用 asyncio.to_thread 包裹调用。
+"""
+import ctypes
+import time
+from ctypes import wintypes
+
+user32 = ctypes.WinDLL("user32", use_last_error=True)
+
+ULONG_PTR = ctypes.c_ulonglong
+
+
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [
+        ("wVk", wintypes.WORD),
+        ("wScan", wintypes.WORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ULONG_PTR),
+    ]
+
+
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [
+        ("dx", wintypes.LONG),
+        ("dy", wintypes.LONG),
+        ("mouseData", wintypes.DWORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ULONG_PTR),
+    ]
+
+
+class HARDWAREINPUT(ctypes.Structure):
+    _fields_ = [
+        ("uMsg", wintypes.DWORD),
+        ("wParamL", wintypes.WORD),
+        ("wParamH", wintypes.WORD),
+    ]
+
+
+class _INPUTUNION(ctypes.Union):
+    _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT), ("hi", HARDWAREINPUT)]
+
+
+class INPUT(ctypes.Structure):
+    _fields_ = [("type", wintypes.DWORD), ("union", _INPUTUNION)]
+
+
+INPUT_MOUSE = 0
+INPUT_KEYBOARD = 1
+
+KEYEVENTF_EXTENDEDKEY = 0x0001
+KEYEVENTF_KEYUP = 0x0002
+KEYEVENTF_UNICODE = 0x0004
+
+MOUSEEVENTF_MOVE = 0x0001
+MOUSEEVENTF_LEFTDOWN = 0x0002
+MOUSEEVENTF_LEFTUP = 0x0004
+MOUSEEVENTF_RIGHTDOWN = 0x0008
+MOUSEEVENTF_RIGHTUP = 0x0010
+MOUSEEVENTF_MIDDLEDOWN = 0x0020
+MOUSEEVENTF_MIDDLEUP = 0x0040
+MOUSEEVENTF_WHEEL = 0x0800
+MOUSEEVENTF_ABSOLUTE = 0x8000
+
+WHEEL_DELTA = 120
+
+user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+user32.SendInput.restype = wintypes.UINT
+
+# 相对鼠标移动的 CSS px -> 物理像素换算系数。
+# 进程已 SetProcessDPIAware，SendInput 相对移动按物理像素解释；
+# 网页端 dx/dy 是 CSS 像素（1/96 英寸），系统缩放 >100% 时需乘 dpi/96。
+MOUSE_SCALE = 1.0
+
+
+def _send(inputs):
+    arr = (INPUT * len(inputs))(*inputs)
+    n = user32.SendInput(len(inputs), arr, ctypes.sizeof(INPUT))
+    if n != len(inputs):
+        raise OSError(f"SendInput failed: injected {n}/{len(inputs)}")
+
+
+def key_event(vk: int, up: bool = False, extended: bool = False):
+    flags = 0
+    if extended:
+        flags |= KEYEVENTF_EXTENDEDKEY
+    if up:
+        flags |= KEYEVENTF_KEYUP
+    inp = INPUT()
+    inp.type = INPUT_KEYBOARD
+    inp.union.ki.wVk = vk
+    inp.union.ki.wScan = 0
+    inp.union.ki.dwFlags = flags
+    _send([inp])
+
+
+def _key_unicode(scan: int, up: bool):
+    flags = KEYEVENTF_UNICODE | (KEYEVENTF_KEYUP if up else 0)
+    inp = INPUT()
+    inp.type = INPUT_KEYBOARD
+    inp.union.ki.wVk = 0
+    inp.union.ki.wScan = scan
+    inp.union.ki.dwFlags = flags
+    _send([inp])
+
+
+def text_inject(text: str, char_interval: float = 0.005):
+    """KEYEVENTF_UNICODE 逐字符注入，绕过输入法（中英混输同一通道）。
+
+    char_interval：每字符间隔秒数，默认 5ms，防 Electron 类应用丢字（交接文档风险 3）。
+    传 0 关闭间隔（仅限本地回环测试等可信场景）。
+    """
+    for ch in text:
+        code = ord(ch)
+        if code > 0xFFFF:  # BMP 外字符拆代理对
+            high = 0xD800 + ((code - 0x10000) >> 10)
+            low = 0xDC00 + ((code - 0x10000) & 0x3FF)
+            _key_unicode(high, False)
+            _key_unicode(low, False)
+            _key_unicode(low, True)
+            _key_unicode(high, True)
+        else:
+            _key_unicode(code, False)
+            _key_unicode(code, True)
+        if char_interval > 0:
+            time.sleep(char_interval)
+
+
+_SM_XV = 76  # SM_XVIRTUALSCREEN
+_SM_YV = 77
+_SM_CXV = 78
+_SM_CYV = 79
+
+
+def mouse_move(dx: int, dy: int):
+    """相对移动，用绝对定位实现：绕开系统鼠标加速与 DPI 单位歧义。
+    dx/dy 为 CSS 像素，先乘 MOUSE_SCALE 换算物理像素，叠加到当前光标位置，
+    再按虚拟桌面归一化（0..65535）发送 MOUSEEVENTF_MOVE|ABSOLUTE。"""
+    x, y = get_cursor_pos()
+    nx = x + int(round(dx * MOUSE_SCALE))
+    ny = y + int(round(dy * MOUSE_SCALE))
+    vx = user32.GetSystemMetrics(_SM_XV)
+    vy = user32.GetSystemMetrics(_SM_YV)
+    vw = max(user32.GetSystemMetrics(_SM_CXV) - 1, 1)
+    vh = max(user32.GetSystemMetrics(_SM_CYV) - 1, 1)
+    ax = int((nx - vx) * 65535 / vw)
+    ay = int((ny - vy) * 65535 / vh)
+    inp = INPUT()
+    inp.type = INPUT_MOUSE
+    inp.union.mi.dx = min(max(ax, 0), 65535)
+    inp.union.mi.dy = min(max(ay, 0), 65535)
+    inp.union.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE
+    _send([inp])
+
+
+_CLICK_FLAGS = {
+    "left": (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
+    "right": (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+    "middle": (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
+}
+
+
+def mouse_click(button: str = "left"):
+    down_flag, up_flag = _CLICK_FLAGS.get(button)
+    if down_flag is None:
+        raise ValueError(f"unknown mouse button: {button}")
+    inp = INPUT()
+    inp.type = INPUT_MOUSE
+    inp.union.mi.dwFlags = down_flag
+    _send([inp])
+    inp2 = INPUT()
+    inp2.type = INPUT_MOUSE
+    inp2.union.mi.dwFlags = up_flag
+    _send([inp2])
+
+
+def mouse_scroll(delta: int):
+    """delta > 0 向上滚动（滚轮远离用户方向），单位：格（1 格 = WHEEL_DELTA）。"""
+    inp = INPUT()
+    inp.type = INPUT_MOUSE
+    inp.union.mi.mouseData = (delta * WHEEL_DELTA) & 0xFFFFFFFF
+    inp.union.mi.dwFlags = MOUSEEVENTF_WHEEL
+    _send([inp])
+
+
+def get_cursor_pos():
+    p = (ctypes.c_long * 2)()
+    user32.GetCursorPos(p)
+    return p[0], p[1]
+
+
+def get_system_dpi() -> int:
+    """实测系统 DPI（96 = 100% 缩放）。
+
+    进程启动时未感知 DPI：GetSystemMetrics 返回虚拟化宽度；SetProcessDPIAware
+    之后返回物理宽度，两者比值即真实缩放（dpi = 96 × 比值）。比 shcore
+    （部分环境缺 GetDpiForSystem 导出）和注册表 AppliedDPI（可能过期）可靠。
+    注意：本函数内部会调用 SetProcessDPIAware，应在进程获得感知前调用。
+    """
+    try:
+        before = user32.GetSystemMetrics(0)
+        user32.SetProcessDPIAware()
+        after = user32.GetSystemMetrics(0)
+        if before and after and after >= before:
+            return int(round(96.0 * after / before))
+    except Exception:
+        pass
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\Desktop\WindowMetrics") as k:
+            return int(winreg.QueryValueEx(k, "AppliedDPI")[0]) or 96
+    except Exception:
+        return 96

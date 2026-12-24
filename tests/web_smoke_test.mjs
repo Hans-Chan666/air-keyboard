@@ -1,0 +1,212 @@
+// air-keyboard 网页端烟测：在 Node 的 DOM 桩环境里运行 web/app.js，
+// 验证键盘构建、按键事件到 WebSocket 消息的映射、回显条、心跳与自动重连、触控板手势。
+// 运行：node tests/web_smoke_test.mjs
+import vm from "node:vm";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const code = fs.readFileSync(path.join(root, "web", "app.js"), "utf8");
+
+let passed = 0;
+let failed = 0;
+function check(name, cond, detail = "") {
+  if (cond) { passed++; console.log("[PASS] " + name); }
+  else { failed++; console.log("[FAIL] " + name + (detail ? " " + detail : "")); }
+}
+
+// ---------- 最小 DOM 桩 ----------
+class ClassList {
+  constructor(el) { this.el = el; this.set = new Set(); }
+  sync() { this.el._className = [...this.set].join(" "); }
+  add(...c) { c.forEach((x) => this.set.add(x)); this.sync(); }
+  remove(...c) { c.forEach((x) => this.set.delete(x)); this.sync(); }
+  toggle(c) { if (this.set.has(c)) this.set.delete(c); else this.set.add(c); this.sync(); }
+  contains(c) { return this.set.has(c); }
+}
+class El {
+  constructor(tag) {
+    this.tagName = tag;
+    this.children = [];
+    this.listeners = {};
+    this._className = "";
+    this._text = "";
+    this.dataset = {};
+    this.value = "";
+    this.id = "";
+    this.classList = new ClassList(this);
+  }
+  get className() { return this._className; }
+  set className(v) {
+    this._className = String(v);
+    this.classList.set = new Set(this._className.split(/\s+/).filter(Boolean));
+  }
+  get textContent() { return this._text; }
+  set textContent(v) { this._text = String(v); }
+  appendChild(c) { this.children.push(c); return c; }
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+  dispatch(type, ev) { (this.listeners[type] || []).forEach((fn) => fn(ev)); }
+  setPointerCapture() {}
+}
+const allEls = [];
+const byId = {};
+for (const id of ["conn-state", "latency", "host-input", "connect-btn", "echo-text", "keyboard", "touchpad"]) {
+  const el = new El("div");
+  el.id = id;
+  byId[id] = el;
+  allEls.push(el);
+}
+const documentStub = {
+  getElementById(id) { return allEls.find((e) => e.id === id) || null; },
+  createElement(tag) { const el = new El(tag); allEls.push(el); return el; },
+};
+
+// ---------- WebSocket / 存储 / 位置 / 定时器桩 ----------
+class FakeWS {
+  static instances = [];
+  static OPEN = 1;
+  constructor(url) { this.url = url; this.readyState = 0; this.sent = []; FakeWS.instances.push(this); }
+  send(data) { this.sent.push(JSON.parse(data)); }
+  open() { this.readyState = 1; if (this.onopen) this.onopen(); }
+  close() { this.readyState = 3; if (this.onclose) this.onclose(); }
+}
+const localStorageStub = {
+  _m: {},
+  getItem(k) { return Object.prototype.hasOwnProperty.call(this._m, k) ? this._m[k] : null; },
+  setItem(k, v) { this._m[k] = String(v); },
+};
+const locationStub = { port: "8765", hostname: "127.0.0.1" };
+const timers = { intervals: [], timeouts: [] };
+const performanceStub = { now: () => Date.now() };
+
+const sandbox = {
+  document: documentStub,
+  localStorage: localStorageStub,
+  location: locationStub,
+  WebSocket: FakeWS,
+  performance: performanceStub,
+  console,
+  setInterval: (fn, ms) => { const t = { fn, ms }; timers.intervals.push(t); return t; },
+  clearInterval: (t) => { const i = timers.intervals.indexOf(t); if (i >= 0) timers.intervals.splice(i, 1); },
+  setTimeout: (fn, ms) => { const t = { fn, ms }; timers.timeouts.push(t); return t; },
+  clearTimeout: (t) => { const i = timers.timeouts.indexOf(t); if (i >= 0) timers.timeouts.splice(i, 1); },
+};
+
+vm.runInNewContext(code, sandbox);
+
+// ---------- 辅助 ----------
+function findKey(code) { return allEls.find((e) => e.dataset && e.dataset.code === code); }
+function ptr(el, type, extra = {}) {
+  el.dispatch(type, Object.assign({ preventDefault() {}, currentTarget: el, target: el, pointerId: 1 }, extra));
+}
+function lastSent() {
+  const ws = FakeWS.instances[FakeWS.instances.length - 1];
+  return ws.sent[ws.sent.length - 1];
+}
+function sameMsg(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+
+// ---------- 1. 键盘构建 ----------
+const keyboard = byId["keyboard"];
+check("键盘区构建（F 行 + 6 行）", keyboard.children.length === 7, "实际 " + keyboard.children.length);
+check("F1-F12 折叠行存在", !!documentStub.getElementById("frow"));
+check("按键元素 >= 60 个", allEls.filter((e) => e.dataset && e.dataset.code).length >= 60);
+
+// ---------- 2. 自动连接 ----------
+check("按页面主机名自动连接", FakeWS.instances.length === 1 && FakeWS.instances[0].url === "ws://127.0.0.1:8765/ws",
+  FakeWS.instances.length ? FakeWS.instances[0].url : "无实例");
+const ws = FakeWS.instances[0];
+ws.open();
+check("连接后状态条显示已连接", byId["conn-state"].textContent === "已连接" && byId["conn-state"].classList.contains("ok"));
+
+// ---------- 3. 心跳与延迟 ----------
+check("心跳定时器已启动", timers.intervals.length === 1);
+timers.intervals[0].fn();
+check("心跳发送 ping", lastSent() && lastSent().type === "ping" && typeof lastSent().t === "number");
+ws.onmessage({ data: JSON.stringify({ type: "pong", t: performanceStub.now() - 42 }) });
+check("延迟显示", /ms$/.test(byId["latency"].textContent), byId["latency"].textContent);
+
+// ---------- 4. 字符键 ----------
+ptr(findKey("KeyQ"), "pointerdown");
+check("key_down 携带 char", sameMsg(lastSent(), { type: "key_down", code: "KeyQ", char: "q" }), JSON.stringify(lastSent()));
+ptr(findKey("KeyQ"), "pointerup");
+check("key_up 跟随", sameMsg(lastSent(), { type: "key_up", code: "KeyQ" }));
+
+// ---------- 5. Shift 大写 ----------
+ptr(findKey("ShiftLeft"), "pointerdown");
+check("修饰键按下发 VK", sameMsg(lastSent(), { type: "key_down", code: "ShiftLeft" }));
+ptr(findKey("KeyA"), "pointerdown");
+check("Shift+A -> 大写 A 且带 mods", sameMsg(lastSent(), { type: "key_down", code: "KeyA", char: "A", mods: ["ShiftLeft"] }), JSON.stringify(lastSent()));
+ptr(findKey("KeyA"), "pointerup");
+ptr(findKey("ShiftLeft"), "pointerup");
+check("Shift 抬起发 key_up", sameMsg(lastSent(), { type: "key_up", code: "ShiftLeft" }));
+
+// ---------- 6. Ctrl 组合键 ----------
+ptr(findKey("ControlLeft"), "pointerdown");
+ptr(findKey("KeyC"), "pointerdown");
+check("Ctrl+C -> mods 携带 ControlLeft", sameMsg(lastSent(), { type: "key_down", code: "KeyC", char: "c", mods: ["ControlLeft"] }), JSON.stringify(lastSent()));
+ptr(findKey("KeyC"), "pointerup");
+ptr(findKey("ControlLeft"), "pointerup");
+
+// ---------- 7. 回显条 ----------
+ptr(findKey("KeyH"), "pointerdown"); ptr(findKey("KeyH"), "pointerup");
+ptr(findKey("KeyI"), "pointerdown"); ptr(findKey("KeyI"), "pointerup");
+// 注意：回显自测试 4 起已累积 q/A/c，此处断言累积后的完整内容
+check("回显条累积字符", byId["echo-text"].textContent === "qAchi", JSON.stringify(byId["echo-text"].textContent));
+ptr(findKey("Backspace"), "pointerdown"); ptr(findKey("Backspace"), "pointerup");
+check("Backspace 回显删一字", byId["echo-text"].textContent === "qAch", JSON.stringify(byId["echo-text"].textContent));
+ptr(findKey("Enter"), "pointerdown"); ptr(findKey("Enter"), "pointerup");
+check("Enter 回显换行", byId["echo-text"].textContent === "qAch\n", JSON.stringify(byId["echo-text"].textContent));
+
+// ---------- 8. F 行开关 ----------
+const frow = documentStub.getElementById("frow");
+ptr(findKey("FTOGGLE"), "pointerdown");
+check("F 行展开", frow.classList.contains("visible"));
+ptr(findKey("FTOGGLE"), "pointerdown");
+check("F 行收起", !frow.classList.contains("visible"));
+// ---------- 9. 断线与自动重连 ----------
+ws.close();
+check("断线安排重试定时器", timers.timeouts.length === 1);
+timers.timeouts[0].fn();
+check("自动重连创建新连接", FakeWS.instances.length === 2);
+const ws2 = FakeWS.instances[1];
+ws2.open();
+check("重连后状态恢复", byId["conn-state"].textContent === "已连接");
+
+// ---------- 10. 触控板：单指拖动 ----------
+const tp = byId["touchpad"];
+ptr(tp, "pointerdown", { clientX: 100, clientY: 100 });
+ptr(tp, "pointermove", { clientX: 110, clientY: 105 });
+check("单指拖动发 mouse_move", sameMsg(lastSent(), { type: "mouse_move", dx: 10, dy: 5 }), JSON.stringify(lastSent()));
+ptr(tp, "pointermove", { clientX: 120, clientY: 100 });
+check("拖动发增量位移", sameMsg(lastSent(), { type: "mouse_move", dx: 10, dy: -5 }), JSON.stringify(lastSent()));
+ptr(tp, "pointerup", { clientX: 120, clientY: 100 });
+check("拖动后不触发点击", !ws2.sent.some((m) => m.type === "mouse_click"));
+
+// ---------- 11. 触控板：单指轻点 ----------
+ptr(tp, "pointerdown", { clientX: 200, clientY: 200 });
+ptr(tp, "pointerup", { clientX: 200, clientY: 200 });
+check("单指轻点 -> 左键", sameMsg(lastSent(), { type: "mouse_click", button: "left" }), JSON.stringify(lastSent()));
+
+// ---------- 12. 触控板：双指轻点 ----------
+ptr(tp, "pointerdown", { pointerId: 11, clientX: 300, clientY: 300 });
+ptr(tp, "pointerdown", { pointerId: 12, clientX: 350, clientY: 300 });
+ptr(tp, "pointerup", { pointerId: 11, clientX: 300, clientY: 300 });
+ptr(tp, "pointerup", { pointerId: 12, clientX: 350, clientY: 300 });
+check("双指轻点 -> 右键", sameMsg(lastSent(), { type: "mouse_click", button: "right" }), JSON.stringify(lastSent()));
+
+// ---------- 13. 触控板：双指滚动 ----------
+ptr(tp, "pointerdown", { pointerId: 21, clientX: 400, clientY: 400 });
+ptr(tp, "pointerdown", { pointerId: 22, clientX: 450, clientY: 400 });
+ptr(tp, "pointermove", { pointerId: 21, clientX: 400, clientY: 380 });
+ptr(tp, "pointermove", { pointerId: 21, clientX: 400, clientY: 355 });
+check("双指上滑 -> 滚动 delta 为负", lastSent() && lastSent().type === "mouse_scroll" && lastSent().delta === -1, JSON.stringify(lastSent()));
+ptr(tp, "pointerup", { pointerId: 21 });
+ptr(tp, "pointerup", { pointerId: 22 });
+ptr(tp, "pointerdown", { pointerId: 31, clientX: 500, clientY: 500 });
+ptr(tp, "pointerup", { pointerId: 31, clientX: 500, clientY: 500 });
+check("滚动结束后手势状态重置", sameMsg(lastSent(), { type: "mouse_click", button: "left" }), JSON.stringify(lastSent()));
+
+console.log("RESULT: " + passed + "/" + (passed + failed) + " passed");
+process.exit(failed === 0 ? 0 : 1);
+

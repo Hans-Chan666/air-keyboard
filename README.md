@@ -1,0 +1,55 @@
+# air-keyboard（阶段一原型）
+
+把平板/手机变成 Windows 11 电脑的键盘：电脑端跑一个轻量服务，平板端浏览器打开网页，
+按键经 WebSocket 注入电脑当前焦点窗口。面向「宿舍半夜打字不吵室友」等场景。
+
+> 需求与整体规划见项目交接文档《平板/手机当电脑键盘（Windows 11 端）v2》（2026-12-16）。本目录是阶段一实现。
+
+## 功能（阶段一）
+
+- 英文字符/数字/符号输入（Unicode 直注，绕过输入法；中文同通道，阶段二做整段直传与体验完善）
+- 功能键：Enter、Backspace、Tab、Esc、方向键、Del、F1-F12（折叠面板）
+- 修饰键：Shift/Ctrl/Alt/Win，支持组合键（如 Ctrl+C）
+- 触控板：单指滑动移动光标、单指轻点左键、双指轻点右键、双指滑动滚动
+- 状态条：连接状态、延迟毫秒；只读回显显示条（阶段三升级为可编辑输入框）
+- 断线自动重连（1s 起指数退避，上限 5s）
+
+## 目录结构
+
+- server/  电脑端服务（Python，零第三方依赖：stdlib + ctypes SendInput）
+- web/     平板端页面（静态 HTML+CSS+JS，零构建）
+- docs/    协议文档（protocol.md）
+- tests/   回环端到端测试
+
+## 运行（电脑端）
+
+需要 Python 3.9+。双击 start-server.cmd 一键启动。或手动在项目根目录执行：
+
+    python -m server
+
+默认监听 0.0.0.0:8765。首次运行 Windows 防火墙会弹窗，请勾选「专用网络」并允许。
+也可用管理员 PowerShell 预先加规则：
+
+    netsh advfirewall firewall add rule name="air-keyboard" dir=in action=allow protocol=TCP localport=8765
+
+## 连接（平板端）
+
+1. 平板与电脑连同一 WiFi（宿舍网络；扫不到/连不上先怀疑路由器 AP 隔离）。
+2. 华为浏览器打开 http://<电脑IP>:8765/（电脑 IP 用 ipconfig 查看，如 192.168.1.100）。
+3. 页面会记住上次 IP 并自动连接；首次手输 IP 后点「连接」。
+4. 建议用浏览器菜单「添加至桌面」，以后点图标直达。
+
+## 自测
+
+    python -m server
+    python tests/target_window.py   # 另开一个终端：打开测试目标窗口
+    python tests/ws_client_test.py  # 再开一个终端：模拟平板，10 项断言
+    node tests/web_smoke_test.mjs   # 网页端 DOM 桩烟测（29 项断言，需 Node）
+
+## 阶段一已知限制
+
+- 无配对校验（局域网内谁都能连）→ 阶段三
+- 无 mDNS 自动发现，需手输 IP → 阶段三
+- 无窗口标题回传、无 Caps Lock 指示灯 → 阶段二
+- 长按无自动重复（如按住 Backspace 连删）→ 阶段二
+- 中文无候选词联想（刻意绕过输入法；远程 IME 为阶段二可选项）

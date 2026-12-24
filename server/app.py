@@ -1,0 +1,223 @@
+"""air-keyboard 服务端主体：HTTP 静态页面 + WebSocket 消息分发 + 注入调度。
+
+阶段一协议（详见 docs/protocol.md）：
+  客户端->服务端：key_down / key_up / text_input / mouse_move / mouse_click / mouse_scroll / ping
+  服务端->客户端：pong / welcome
+"""
+import asyncio
+import json
+import os
+from urllib.parse import unquote, urlparse
+
+from . import inject, keymap, wsproto
+
+WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+
+MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".ico": "image/x-icon",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+    ".json": "application/json; charset=utf-8",
+}
+
+HEARTBEAT_SECONDS = 5.0
+
+
+def log(msg: str):
+    print(f"[air-keyboard] {msg}", flush=True)
+
+
+async def _send_http(writer, status: int, ctype: str, body: bytes):
+    reason = {200: "OK", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed"}.get(status, "OK")
+    head = (
+        f"HTTP/1.1 {status} {reason}\r\n"
+        f"Content-Type: {ctype}\r\n"
+        f"Content-Length: {len(body)}\r\n"
+        "Cache-Control: no-store\r\n"
+        "Connection: close\r\n\r\n"
+    ).encode("latin-1")
+    writer.write(head + body)
+    await writer.drain()
+
+
+async def serve_static(path: str, writer) -> None:
+    """从 web/ 目录提供静态文件。"""
+    parsed = urlparse(path)
+    rel = unquote(parsed.path)
+    if rel in ("", "/"):
+        rel = "/index.html"
+    rel = os.path.normpath(rel).lstrip("/\\").replace("\\", "/")
+    if rel.startswith("..") or os.path.isabs(rel):
+        await _send_http(writer, 403, "text/plain; charset=utf-8", b"forbidden")
+        return
+    full = os.path.join(WEB_DIR, rel.replace("/", os.sep))
+    if not os.path.isfile(full):
+        await _send_http(writer, 404, "text/plain; charset=utf-8", b"not found")
+        return
+    ext = os.path.splitext(full)[1].lower()
+    ctype = MIME.get(ext, "application/octet-stream")
+    with open(full, "rb") as f:
+        data = f.read()
+    await _send_http(writer, 200, ctype, data)
+
+
+class KeyState:
+    """每连接的按键状态：记录哪些键以 VK 方式按下（等待 key_up）。"""
+
+    def __init__(self):
+        self.vk_held = set()
+
+    def key_down(self, msg: dict):
+        code = msg.get("code", "")
+        char = msg.get("char")
+        mods = [m for m in (msg.get("mods") or []) if m in keymap.MODIFIER_CODES]
+        vk = keymap.VK_CODE_MAP.get(code)
+        if vk is None:
+            return
+        # 纯修饰键：真实 VK 按下并记录，供后续组合键与 key_up 使用
+        if code in keymap.MODIFIER_CODES:
+            if code not in self.vk_held:
+                inject.key_event(vk, False, extended=code in keymap.EXTENDED_KEYS)
+                self.vk_held.add(code)
+            return
+        # 字符键且不带 Ctrl/Alt/Win：Unicode 直注（绕过输入法，中英混输同一通道）
+        if char and not any(m in keymap.CTRL_ALT_MODS for m in mods):
+            inject.text_inject(char)
+            return
+        # 其余走 VK：组合键一次性 burst（按下->抬起），已按住的修饰键不重复按
+        new_mods = [m for m in mods if m not in self.vk_held]
+        ext = code in keymap.EXTENDED_KEYS
+        for m in new_mods:
+            inject.key_event(keymap.VK_CODE_MAP[m], False, extended=m in keymap.EXTENDED_KEYS)
+        inject.key_event(vk, False, extended=ext)
+        inject.key_event(vk, True, extended=ext)
+        for m in reversed(new_mods):
+            inject.key_event(keymap.VK_CODE_MAP[m], True)
+
+    def key_up(self, msg: dict):
+        code = msg.get("code", "")
+        if code in self.vk_held:
+            inject.key_event(keymap.VK_CODE_MAP[code], True, extended=code in keymap.EXTENDED_KEYS)
+            self.vk_held.discard(code)
+
+    def reset(self):
+        self.vk_held.clear()
+
+
+async def handle_ws_message(conn: wsproto.WSConnection, state: KeyState, raw: str):
+    try:
+        msg = json.loads(raw)
+    except json.JSONDecodeError:
+        return
+    if not isinstance(msg, dict):
+        return
+    mtype = msg.get("type")
+    if mtype == "ping":
+        await conn.send_text(json.dumps({"type": "pong", "t": msg.get("t")}))
+    elif mtype == "key_down":
+        await asyncio.to_thread(state.key_down, msg)
+    elif mtype == "key_up":
+        await asyncio.to_thread(state.key_up, msg)
+    elif mtype == "text_input":
+        text = msg.get("text")
+        if isinstance(text, str) and text:
+            await asyncio.to_thread(inject.text_inject, text)
+    elif mtype == "mouse_move":
+        try:
+            inject.mouse_move(int(msg.get("dx", 0)), int(msg.get("dy", 0)))
+        except (TypeError, ValueError):
+            pass
+    elif mtype == "mouse_click":
+        await asyncio.to_thread(inject.mouse_click, msg.get("button", "left"))
+    elif mtype == "mouse_scroll":
+        try:
+            inject.mouse_scroll(int(msg.get("delta", 0)))
+        except (TypeError, ValueError):
+            pass
+    # 未知类型忽略
+
+
+async def handle_connection(reader, writer):
+    peer = writer.get_extra_info("peername")
+    try:
+        method, path, headers = await asyncio.wait_for(wsproto.read_request(reader), timeout=10)
+    except Exception:
+        try:
+            writer.close()
+        except Exception:
+            pass
+        return
+    upgrade = headers.get("upgrade", "").lower()
+    if method == "GET" and path.split("?")[0] == "/ws" and upgrade == "websocket":
+        key = headers.get("sec-websocket-key", "")
+        if not key:
+            await _send_http(writer, 400, "text/plain", b"missing sec-websocket-key")
+            writer.close()
+            return
+        accept = wsproto.compute_accept(key)
+        response = (
+            "HTTP/1.1 101 Switching Protocols\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+        ).encode("latin-1")
+        writer.write(response)
+        await writer.drain()
+        conn = wsproto.WSConnection(reader, writer)
+        state = KeyState()
+        lock = asyncio.Lock()
+        log(f"client connected: {peer}")
+        await conn.send_text(json.dumps({"type": "welcome", "version": 1, "phase": 1}))
+        heartbeat = asyncio.create_task(_heartbeat(conn))
+        try:
+            while not conn.closed:
+                raw = await conn.recv_message()
+                if raw is None:
+                    break
+                async with lock:
+                    try:
+                        await handle_ws_message(conn, state, raw)
+                    except Exception as exc:
+                        log(f"message error: {exc!r}")
+        except (ConnectionError, asyncio.IncompleteReadError, OSError):
+            pass
+        finally:
+            heartbeat.cancel()
+            state.reset()
+            conn.close()
+            log(f"client disconnected: {peer}")
+        return
+    # 非 WebSocket：静态页面
+    if method != "GET":
+        await _send_http(writer, 405, "text/plain; charset=utf-8", "method not allowed".encode())
+    else:
+        await serve_static(path, writer)
+    try:
+        writer.close()
+    except Exception:
+        pass
+
+
+async def _heartbeat(conn: wsproto.WSConnection):
+    try:
+        while not conn.closed:
+            await asyncio.sleep(HEARTBEAT_SECONDS)
+            await conn.send(wsproto.OP_PING)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        pass
+
+
+async def run_server(host: str, port: int):
+    # DPI 感知与缩放系数实测（get_system_dpi 内部完成 SetProcessDPIAware）
+    dpi = inject.get_system_dpi()
+    inject.MOUSE_SCALE = dpi / 96.0
+    server = await asyncio.start_server(handle_connection, host, port)
+    log(f"listening on http://{host}:{port}/  (websocket: ws://{host}:{port}/ws)")
+    log(f"system DPI {dpi} -> mouse scale {inject.MOUSE_SCALE:.3f}")
+    async with server:
+        await server.serve_forever()
