@@ -1,5 +1,11 @@
 # air-keyboard
 
+[![Release](https://img.shields.io/github/v/release/Hans-Chan666/air-keyboard?color=2d5fa8)](https://github.com/Hans-Chan666/air-keyboard/releases)
+[![CI](https://github.com/Hans-Chan666/air-keyboard/actions/workflows/ci.yml/badge.svg)](https://github.com/Hans-Chan666/air-keyboard/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-ffd166.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-555.svg)](#环境要求)
+[![Python](https://img.shields.io/badge/python-3.9%2B-3776ab.svg)](#环境要求)
+
 把平板（或手机）变成 Windows 电脑的无线键盘：电脑上跑一个轻量 Python 服务，平板打开浏览器就能用——**平板端零安装**，同一局域网直连。
 
 中文可以用平板自己的输入法整段直传，也可以切到电脑输入法；服务以管理员权限运行后，连原神这类以管理员权限运行的游戏也能注入输入。

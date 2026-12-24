@@ -1,0 +1,28 @@
+# Changelog
+
+本项目的显著变更都记录在这里（格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本）。
+
+## [v0.1.0] - 2026-12-24
+
+首个公开版本。
+
+### 新增
+- 平板浏览器零安装虚拟键盘：ANSI 全尺寸布局、Esc/编辑导航行、Fn 呼出 F1–F12、修饰键组合、长按自动重复（模拟物理键盘的 down 重复语义）
+- 中文双通道：可编辑输入区（平板输入法整段直传，Unicode 直注）+「电脑输入法」开关（VK 键码交电脑 IME）
+- 游戏兼容：管理员权限服务 + SendInput 按住语义（实测原神等提权运行的游戏）
+- 配对码 + token 鉴权：6 位配对码 10 分钟轮换、`POST /api/pair`、WebSocket 首条消息必须 `auth`、同 IP 连续错 5 次锁 60 秒
+- 启动器面板：系统托盘（纯 ctypes Shell_NotifyIcon）、Ctrl+Alt+K 唤回、单实例、显示访问地址与配对码、UAC 提权启停服务
+- PWA manifest + 图标（添加到桌面、独立窗口 / 横屏）
+- 自动化测试：网页 DOM 桩烟测 54 项、配对鉴权 e2e 10 项、注入回环 10 项
+
+### 安全
+- 无 token 的 WebSocket 连接收到 `auth_failed` 并断开；静态页公开但不含机密
+- 删除 `pairing.json` 可撤销全部已配对设备
+
+### 已知限制
+- 需要手输电脑 IP（无 mDNS 自动发现）
+- 仅 Windows 10/11；局域网明文 HTTP/WebSocket，仅限可信网络
+- 可编辑输入区的换行在部分目标输入框会丢失
+- 反作弊严格的游戏可能仍不接受注入
+
+[v0.1.0]: https://github.com/Hans-Chan666/air-keyboard/releases/tag/v0.1.0

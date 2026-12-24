@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Syntax check
+        run: >
+          python -m py_compile launcher.py server/app.py server/inject.py
+          server/keymap.py server/pairing.py server/wsproto.py server/__main__.py
+
+      - name: Web smoke test (DOM stub)
+        run: node tests/web_smoke_test.mjs
+
+      - name: Pairing / auth e2e
+        shell: pwsh
+        run: |
+          $p = Start-Process python -ArgumentList "-m","server","--port","8766" -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 3
+          try {
+            python tests/pairing_test.py 8766
+          } finally {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          }
