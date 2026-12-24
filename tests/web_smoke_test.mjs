@@ -52,7 +52,7 @@ class El {
 }
 const allEls = [];
 const byId = {};
-for (const id of ["conn-state", "latency", "host-input", "connect-btn", "echo-text", "keyboard", "ime-btn", "game-btn", "compose-input", "compose-send"]) {
+for (const id of ["conn-state", "latency", "host-input", "connect-btn", "echo-text", "keyboard", "ime-btn", "compose-input", "compose-send"]) {
   const el = new El("div");
   el.id = id;
   byId[id] = el;
@@ -232,11 +232,6 @@ check("空文本不发送", ws2.sent.length === beforeEmpty);
 composeEl.value = "ctrl-enter测试";
 composeEl.dispatch("keydown", { key: "Enter", ctrlKey: true, metaKey: false, preventDefault() {} });
 check("Ctrl+Enter 也可发送", sameMsg(lastSent(), { type: "text_input", text: "ctrl-enter测试" }) && composeEl.value === "", JSON.stringify(lastSent()));
-byId["game-btn"].dispatch("click", {});
-composeEl.value = "gg";
-composeSendEl.dispatch("click", {});
-check("游戏模式下 text_input 带 game 标记", sameMsg(lastSent(), { type: "text_input", text: "gg", game: true }), JSON.stringify(lastSent()));
-byId["game-btn"].dispatch("click", {});
 
 console.log("RESULT: " + passed + "/" + (passed + failed) + " passed");
 process.exit(failed === 0 ? 0 : 1);

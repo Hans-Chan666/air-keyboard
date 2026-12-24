@@ -31,9 +31,7 @@ function send(obj) {
 }
 
 function sendKey(code, type) {
-  const m = { type: type, code: code };
-  if (gameMode) m.game = true;
-  send(m);
+  send({ type: type, code: code });
 }
 
 // ---------- 连接 ----------
@@ -78,9 +76,6 @@ function connect() {
       const m = JSON.parse(ev.data);
       if (m.type === "pong" && typeof m.t === "number") {
         latencyEl.textContent = Math.round(performance.now() - m.t) + " ms";
-      } else if (m.type === "welcome") {
-        serverElevated = m.elevated !== false;
-        updateGameHint();
       }
     } catch (e) { /* ignore */ }
   };
@@ -124,26 +119,6 @@ if (imeBtn) {
   });
 }
 
-// 游戏模式：按键走 PostMessage VK 路径（服务端实现），按住=持续动作
-let gameMode = false;
-let serverElevated = true;
-const gameBtn = document.getElementById("game-btn");
-if (gameBtn) {
-  gameBtn.addEventListener("click", () => {
-    gameMode = !gameMode;
-    gameBtn.classList.toggle("on", gameMode);
-    updateGameHint();
-  });
-}
-function updateGameHint() {
-  const hint = document.getElementById("hint");
-  if (!hint) return;
-  if (gameMode && !serverElevated) {
-    hint.textContent = "⚠ 游戏模式已开但服务未提权，注入会被系统权限墙拦截；请在启动器面板用「提权服务」重启";
-  } else {
-    hint.textContent = "阶段一：手输 IP 连接（自动发现见阶段三）";
-  }
-}
 
 // ---------- 可编辑输入区：平板输入法整段直传 ----------
 // 点输入框弹出平板自己的输入法（候选在平板上，不用盯电脑屏幕），组好的整段文本
@@ -152,9 +127,7 @@ function sendCompose() {
   if (!composeInput) return;
   const text = composeInput.value;
   if (!text) return;
-  const m = { type: "text_input", text: text };
-  if (gameMode) m.game = true;
-  send(m);
+  send({ type: "text_input", text: text });
   composeInput.value = "";
   updateComposeHeight();
 }
@@ -372,9 +345,7 @@ function startRepeat(k) {
     st.active = true;
     st.intervalTimer = setInterval(() => {
       // 物理键盘自动重复语义：按住期间只补 down，up 只在松手发一次
-      const m = { type: "key_down", code: k.code, repeat: true };
-      if (gameMode) m.game = true;
-      send(m);
+      send({ type: "key_down", code: k.code, repeat: true });
       if (!imeMode) {
         if (k.code === "Backspace") echoBackspace();
         else {
@@ -407,9 +378,8 @@ function onKeyPointerDown(e, k) {
   }
   const ch = charOf(k);
   const msg = { type: "key_down", code: k.code };
-  // IME 模式或非字符键：不带 char，服务端走 VK 路径；游戏模式恒走 VK 路径
-  if (ch && !imeMode && !gameMode) msg.char = ch;
-  if (gameMode) msg.game = true;
+  // 电脑输入法开或非字符键：不带 char，服务端走 VK 路径
+  if (ch && !imeMode) msg.char = ch;
   const mods = currentMods();
   if (mods.length) msg.mods = mods;
   if (!imeMode) {
