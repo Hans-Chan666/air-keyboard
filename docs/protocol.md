@@ -1,10 +1,24 @@
-# air-keyboard 通信协议（阶段一）
+# air-keyboard 通信协议
 
 传输层：WebSocket over TCP，明文 JSON（局域网内可接受）。
 默认端口 8765。页面 http://<电脑IP>:8765/，WebSocket ws://<电脑IP>:8765/ws。
 心跳：客户端每 5 秒发应用层 ping，服务端回 pong（带原 t 时间戳）；服务端另每 5 秒发 WS 层 Ping。
 
+## 配对与鉴权（2026-12-24 加入）
+
+- 服务端启动时写 `pairing.json`（项目根目录，已 gitignore）：`{"token": "<长期 token>", "code": "<6 位配对码>", "code_until": <unix 秒>}`。token 重启不变，删文件 = 撤销全部配对。配对码 10 分钟过期自动轮换，配对成功立即轮换。
+- 启动器面板从 `pairing.json` 读取并显示当前配对码。
+- 配对接口：`POST /api/pair`，body `{"code":"123456"}` →
+  - 200 `{"ok":true,"token":"<token>"}`
+  - 403 `{"ok":false,"error":"invalid"}`
+  - 429 `{"ok":false,"error":"locked"}`（同一 IP 连续错 5 次，锁 60 秒）
+- WebSocket 握手成功后，客户端**首条消息必须是** `{"type":"auth","token":"<token>"}`；通过则服务端回 `welcome`，否则回 `auth_failed` 并关闭连接。
+- 网页端把 token 存 localStorage（键 `airk-token`），之后自动带 token 连接；收到 `auth_failed` 会清 token 并弹出配对浮层。
+
 ## 客户端 -> 服务端
+
+### auth（必须首条）
+{ "type": "auth", "token": "<长期配对 token>" }
 
 ### key_down
 { "type": "key_down", "code": "<KeyboardEvent.code>", "char": "<可选，目标字符>", "mods": ["<其余修饰键 code>"] }
@@ -43,14 +57,21 @@
 ## 服务端 -> 客户端
 
 ### welcome
-{ "type": "welcome", "version": 1, "phase": 1 }
+{ "type": "welcome", "version": 1, "phase": 1, "elevated": true|false }
+
+- 鉴权通过后发送；elevated 表示服务是否以管理员权限运行。
+
+### auth_failed
+{ "type": "auth_failed" }
+
+- 鉴权未通过（首条非 auth、token 不对、超时）；发送后服务端关闭连接。
 
 ### pong
 { "type": "pong", "t": <ping 原时间戳> }
 
 ## 备注
 
-- 阶段一无配对校验：局域网内能访问端口即可连接（阶段三加配对码 + token）。
+- 已有配对码 + token 鉴权（见上）；静态页面本身公开可访问（不含机密），但没有 token 无法建立可用的 WebSocket 会话。
 - 未知消息类型与非法 JSON 一律忽略。
 - 鼠标消息（mouse_move/mouse_click/mouse_scroll）服务端保留支持；网页端触控板已按用户要求移除（用户用物理鼠标），网页端不再发送这三类消息。
 - 注入目标为电脑当前焦点窗口，与物理键盘行为一致；窗口标题回传见阶段二。

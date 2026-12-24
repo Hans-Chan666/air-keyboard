@@ -17,6 +17,13 @@ import time
 HOST = "127.0.0.1"
 PORT = 8765
 OUT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "target_content.txt")
+PAIR_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pairing.json")
+
+
+def read_token():
+    """从服务端写的 pairing.json 读长期配对 token（自测本机场景）。"""
+    with open(PAIR_FILE, "r", encoding="utf-8") as f:
+        return json.load(f)["token"]
 
 RESULTS = []
 
@@ -150,6 +157,8 @@ async def main():
     if os.path.exists(OUT_FILE):
         os.remove(OUT_FILE)
     reader, writer = await ws_connect()
+    token = read_token()
+    await send_json(writer, {"type": "auth", "token": token})  # 首条消息必须是 auth
     opcode, payload = await recv_frame(reader)
     welcome = json.loads(payload)
     check("welcome 消息", opcode == 0x1 and welcome.get("type") == "welcome", str(welcome))
@@ -218,6 +227,7 @@ async def main():
 
     # 断线重连
     reader2, writer2 = await ws_connect()
+    await send_json(writer2, {"type": "auth", "token": token})
     await recv_frame(reader2)  # welcome
     await type_text(writer2, "OK")
     content = await wait_target(lambda c: c == "X\nsecond line你好，世界OK")

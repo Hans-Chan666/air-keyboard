@@ -4,6 +4,7 @@
 面板里点「启动服务」拉起 WebSocket 服务；关闭面板即停止服务。
 """
 import ctypes
+import json
 import os
 import queue
 import socket
@@ -25,6 +26,7 @@ FG = "#e8eaed"
 DIM = "#9aa0aa"
 OK = "#7ce38b"
 ACCENT = "#2d5fa8"
+PAIR_FG = "#ffd166"
 
 # ---- 系统托盘（Win32 Shell_NotifyIcon，零第三方依赖） ----
 NIM_ADD = 0x00
@@ -124,6 +126,7 @@ class Launcher:
         self.root.after(150, self._setup_tray)
         self.root.after(200, self._poll_logs)
         self.root.after(500, self._poll_status)
+        self.root.after(300, self._poll_pair)
 
     def _build(self):
         root = self.root
@@ -145,6 +148,10 @@ class Launcher:
         self.url_lbl.pack(side="left")
         self.copy_btn = tk.Button(addr_row, text="复制平板地址", command=self.copy_url, bg=PANEL, fg=FG, relief="flat", padx=10, pady=2)
         self.copy_btn.pack(side="left", padx=8)
+
+        # 配对码（服务端写 pairing.json，10 分钟轮换；服务未启动时显示占位）
+        self.pair_lbl = tk.Label(root, text="配对码：—（服务启动后显示）", bg=BG, fg=PAIR_FG, font=("Consolas", 13, "bold"))
+        self.pair_lbl.pack(anchor="w", padx=12, pady=(0, 2))
 
         # 端口
         port_row = tk.Frame(root, bg=BG)
@@ -170,7 +177,7 @@ class Launcher:
         self.log = tk.Text(root, height=7, bg=PANEL, fg=DIM, relief="flat", font=("Consolas", 9), wrap="word")
         self.log.pack(fill="both", expand=True, padx=12, pady=(2, 4))
 
-        hint = tk.Label(root, text="× 最小化到托盘（服务继续运行）；Ctrl+Alt+K 或再次双击快捷方式唤回面板。「启动服务」需管理员权限（弹 UAC）；游戏场景请在网页开启「电脑输入法」。", bg=BG, fg=DIM, font=("Segoe UI", 9), wraplength=430, justify="left")
+        hint = tk.Label(root, text="× 最小化到托盘（服务继续运行）；Ctrl+Alt+K 或再次双击快捷方式唤回面板。平板首次打开页面需输入上方配对码；「启动服务」需管理员权限（弹 UAC）。", bg=BG, fg=DIM, font=("Segoe UI", 9), wraplength=430, justify="left")
         hint.pack(anchor="w", padx=12, pady=(0, 8))
         self.update_url_label()
 
@@ -181,6 +188,25 @@ class Launcher:
     def copy_url(self):
         self.root.clipboard_clear()
         self.root.clipboard_append(self.url_lbl.cget("text"))
+
+    def _poll_pair(self):
+        """读服务端写的 pairing.json，在面板上显示当前配对码（服务未启动时显示占位）。"""
+        text = "配对码：—（服务启动后显示）"
+        try:
+            with open(os.path.join(ROOT, "pairing.json"), "r", encoding="utf-8") as f:
+                st = json.load(f)
+            code = str(st.get("code") or "")
+            until = float(st.get("code_until") or 0)
+            if code and until > time.time():
+                text = "配对码：" + code
+            elif code:
+                text = "配对码：—（已过期，等待轮换）"
+        except Exception:
+            pass
+        if text != getattr(self, "_pair_text", ""):
+            self._pair_text = text
+            self.pair_lbl.config(text=text)
+        self.root.after(1000, self._poll_pair)
 
     def elevate_start(self):
         """以管理员权限启动服务（独立进程，UAC 弹窗确认）。

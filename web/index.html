@@ -25,6 +25,17 @@
   </div>
   <div id="keyboard"></div>
 </div>
+<div id="pair-overlay" class="hidden">
+  <div class="pair-card">
+    <div class="pair-title">配对这台电脑</div>
+    <div class="pair-desc">首次连接需输入电脑启动器面板上显示的 6 位配对码（配对一次即可记住）</div>
+    <div class="pair-row">
+      <input id="pair-code" inputmode="numeric" maxlength="6" placeholder="6 位数字" autocomplete="off" spellcheck="false">
+      <button id="pair-btn">配对并连接</button>
+    </div>
+    <div id="pair-msg"></div>
+  </div>
+</div>
 <script src="app.js"></script>
 </body>
 </html>

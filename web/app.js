@@ -8,6 +8,8 @@ let reconnectTimer = null;
 let reconnectDelay = 1000;
 const modState = { shift: false, ctrl: false, alt: false, meta: false };
 let echoBuffer = "";
+let wsToken = "";      // 长期配对 token（localStorage: airk-token）
+let pairNeeded = false; // 未配对/鉴权失败：不自动重连，显示配对浮层
 
 // ---------- DOM ----------
 const connStateEl = document.getElementById("conn-state");
@@ -18,6 +20,10 @@ const echoTextEl = document.getElementById("echo-text");
 const keyboardEl = document.getElementById("keyboard");
 const composeInput = document.getElementById("compose-input");
 const composeSend = document.getElementById("compose-send");
+const pairOverlay = document.getElementById("pair-overlay");
+const pairCodeInput = document.getElementById("pair-code");
+const pairBtn = document.getElementById("pair-btn");
+const pairMsg = document.getElementById("pair-msg");
 
 // 屏蔽浏览器/系统级长按弹窗：长按修饰键再按其他键时出现过「后退/刷新/另存为」二级快捷栏（用户反馈 2026-12-24）
 document.addEventListener("contextmenu", (e) => { if (e.target === composeInput) return; e.preventDefault(); });
@@ -54,6 +60,7 @@ function connect() {
   localStorage.setItem("airk-host", host);
   if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
   reconnectDelay = 1000;
+  if (!wsToken) { setConn("disconnected", "未配对"); showPairOverlay(); return; }
   if (ws) {
     ws.onclose = null;
     try { ws.close(); } catch (e) { /* ignore */ }
@@ -66,16 +73,22 @@ function connect() {
     return;
   }
   ws.onopen = () => {
-    connected = true;
-    reconnectDelay = 1000;
-    setConn("ok", "已连接");
-    startHeartbeat();
+    // 服务器要求首条消息必须是 auth；收到 welcome 才算连上
+    setConn("disconnected", "鉴权中…");
+    try { ws.send(JSON.stringify({ type: "auth", token: wsToken })); } catch (e) { /* ignore */ }
   };
   ws.onmessage = (ev) => {
     try {
       const m = JSON.parse(ev.data);
       if (m.type === "pong" && typeof m.t === "number") {
         latencyEl.textContent = Math.round(performance.now() - m.t) + " ms";
+      } else if (m.type === "welcome") {
+        connected = true;
+        reconnectDelay = 1000;
+        setConn("ok", "已连接");
+        startHeartbeat();
+      } else if (m.type === "auth_failed") {
+        onAuthFailed();
       }
     } catch (e) { /* ignore */ }
   };
@@ -83,11 +96,64 @@ function connect() {
     connected = false;
     stopHeartbeat();
     latencyEl.textContent = "";
+    if (pairNeeded) return; // 未配对：不自动重连，等用户输入配对码
     setConn("err", "已断开，重试中…");
     scheduleReconnect();
   };
   ws.onerror = () => { /* onclose 会跟随触发 */ };
 }
+
+function onAuthFailed() {
+  wsToken = "";
+  try { localStorage.removeItem("airk-token"); } catch (e) { /* ignore */ }
+  pairNeeded = true;
+  connected = false;
+  stopHeartbeat();
+  setConn("err", "未配对");
+  showPairOverlay("配对已失效，请输入电脑上的新配对码");
+}
+
+// ---------- 配对浮层：输入电脑启动器面板上的 6 位配对码，换长期 token ----------
+function showPairOverlay(msg) {
+  pairNeeded = true;
+  if (pairOverlay) pairOverlay.classList.remove("hidden");
+  if (pairMsg) pairMsg.textContent = msg || "";
+  if (pairCodeInput && pairCodeInput.focus) pairCodeInput.focus();
+}
+function hidePairOverlay() {
+  pairNeeded = false;
+  if (pairOverlay) pairOverlay.classList.add("hidden");
+}
+function submitPair() {
+  const host = hostInput.value.trim();
+  const code = ((pairCodeInput && pairCodeInput.value) || "").replace(/\D/g, "");
+  if (!host) { if (pairMsg) pairMsg.textContent = "请先填写电脑 IP"; return; }
+  if (code.length !== 6) { if (pairMsg) pairMsg.textContent = "配对码是电脑面板上的 6 位数字"; return; }
+  if (typeof fetch !== "function") { if (pairMsg) pairMsg.textContent = "当前环境不支持配对请求"; return; }
+  if (pairMsg) pairMsg.textContent = "配对中…";
+  const port = location.port || "8765";
+  fetch("http://" + host + ":" + port + "/api/pair", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: code }),
+  }).then((r) => r.json()).then((data) => {
+    if (data && data.ok && data.token) {
+      wsToken = data.token;
+      try { localStorage.setItem("airk-token", wsToken); } catch (e) { /* ignore */ }
+      if (pairCodeInput) pairCodeInput.value = "";
+      hidePairOverlay();
+      connect();
+    } else if (data && data.error === "locked") {
+      if (pairMsg) pairMsg.textContent = "错误次数过多，请 1 分钟后再试";
+    } else {
+      if (pairMsg) pairMsg.textContent = "配对码不对，再看一眼电脑启动器上的数字";
+    }
+  }).catch(() => {
+    if (pairMsg) pairMsg.textContent = "连不上电脑服务，请检查 IP 和同一 WiFi";
+  });
+}
+if (pairBtn) pairBtn.addEventListener("click", submitPair);
+if (pairCodeInput) pairCodeInput.addEventListener("keydown", (e) => { if (e.key === "Enter") submitPair(); });
 
 function scheduleReconnect() {
   if (reconnectTimer) return;
@@ -427,6 +493,7 @@ buildKeyboard();
 
 (function init() {
   const saved = localStorage.getItem("airk-host");
+  wsToken = localStorage.getItem("airk-token") || "";
   hostInput.value = saved || location.hostname || "";
   if (hostInput.value) connect();
 })();

@@ -86,6 +86,19 @@ body {
 }
 #ime-btn.on { background: #2d5fa8; color: #fff; border-color: #2d5fa8; }
 
+/* 配对浮层 */
+#pair-overlay { position: fixed; inset: 0; background: rgba(10, 12, 16, 0.78); display: flex; align-items: center; justify-content: center; z-index: 100; }
+#pair-overlay.hidden { display: none; }
+.pair-card { width: min(92vw, 460px); background: #1e2128; border: 1px solid #2c303a; border-radius: 14px; padding: 22px 24px; }
+.pair-title { font-size: 20px; font-weight: 700; color: #e8eaed; margin-bottom: 8px; }
+.pair-desc { font-size: 14px; color: #9aa0aa; line-height: 1.5; margin-bottom: 14px; }
+.pair-row { display: flex; gap: 10px; }
+#pair-code { flex: 1 1 auto; min-width: 0; background: #16181d; border: 1px solid #3a3f4a; border-radius: 8px; color: #e8eaed; padding: 10px 12px; font-size: 22px; letter-spacing: 6px; text-align: center; font-family: Consolas, monospace; user-select: text; -webkit-user-select: text; touch-action: auto; }
+#pair-code:focus { outline: none; border-color: #2d5fa8; }
+#pair-btn { flex: 0 0 auto; background: #2d5fa8; border: none; color: #fff; border-radius: 8px; padding: 0 16px; font-size: 15px; font-weight: 600; }
+#pair-btn:active { background: #1e4680; }
+#pair-msg { min-height: 20px; margin-top: 10px; font-size: 13px; color: #ff8f8f; }
+
 /* 竖屏提示（键盘以横屏使用为宜） */
 @media (orientation: portrait) {
   #app { transform: none; }

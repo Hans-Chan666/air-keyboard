@@ -52,7 +52,7 @@ class El {
 }
 const allEls = [];
 const byId = {};
-for (const id of ["conn-state", "latency", "host-input", "connect-btn", "echo-text", "keyboard", "ime-btn", "compose-input", "compose-send"]) {
+for (const id of ["conn-state", "latency", "host-input", "connect-btn", "echo-text", "keyboard", "ime-btn", "compose-input", "compose-send", "pair-overlay", "pair-code", "pair-btn", "pair-msg"]) {
   const el = new El("div");
   el.id = id;
   byId[id] = el;
@@ -78,7 +78,10 @@ const localStorageStub = {
   _m: {},
   getItem(k) { return Object.prototype.hasOwnProperty.call(this._m, k) ? this._m[k] : null; },
   setItem(k, v) { this._m[k] = String(v); },
+  removeItem(k) { delete this._m[k]; },
 };
+// 预置已配对 token：页面加载应带 token 自动连接
+localStorageStub._m["airk-token"] = "tkn-test";
 const locationStub = { port: "8765", hostname: "127.0.0.1" };
 const timers = { intervals: [], timeouts: [] };
 const performanceStub = { now: () => Date.now() };
@@ -128,7 +131,10 @@ check("按页面主机名自动连接", FakeWS.instances.length === 1 && FakeWS.
   FakeWS.instances.length ? FakeWS.instances[0].url : "无实例");
 const ws = FakeWS.instances[0];
 ws.open();
-check("连接后状态条显示已连接", byId["conn-state"].textContent === "已连接" && byId["conn-state"].classList.contains("ok"));
+check("open 后首条发 auth(token)", sameMsg(lastSent(), { type: "auth", token: "tkn-test" }), JSON.stringify(lastSent()));
+check("welcome 前尚未标记已连接", byId["conn-state"].textContent !== "已连接");
+ws.onmessage({ data: JSON.stringify({ type: "welcome", version: 1, phase: 1, elevated: true }) });
+check("welcome 后状态条显示已连接", byId["conn-state"].textContent === "已连接" && byId["conn-state"].classList.contains("ok"));
 
 // ---------- 3. 心跳与延迟 ----------
 check("心跳定时器已启动", timers.intervals.length === 1);
@@ -183,6 +189,8 @@ timers.timeouts[0].fn();
 check("自动重连创建新连接", FakeWS.instances.length === 2);
 const ws2 = FakeWS.instances[1];
 ws2.open();
+check("重连后发出 auth", sameMsg(lastSent(), { type: "auth", token: "tkn-test" }), JSON.stringify(lastSent()));
+ws2.onmessage({ data: JSON.stringify({ type: "welcome", version: 1, phase: 1 }) });
 check("重连后状态恢复", byId["conn-state"].textContent === "已连接");
 
 // ---------- 10. 长按重复 ----------
@@ -232,6 +240,29 @@ check("空文本不发送", ws2.sent.length === beforeEmpty);
 composeEl.value = "ctrl-enter测试";
 composeEl.dispatch("keydown", { key: "Enter", ctrlKey: true, metaKey: false, preventDefault() {} });
 check("Ctrl+Enter 也可发送", sameMsg(lastSent(), { type: "text_input", text: "ctrl-enter测试" }) && composeEl.value === "", JSON.stringify(lastSent()));
+
+// ---------- 13. 鉴权失败与配对 ----------
+ws2.onmessage({ data: JSON.stringify({ type: "auth_failed" }) });
+check("auth_failed 清空 token", localStorageStub._m["airk-token"] === undefined);
+check("auth_failed 显示配对浮层", !byId["pair-overlay"].classList.contains("hidden"));
+check("auth_failed 状态为未配对", byId["conn-state"].textContent === "未配对", byId["conn-state"].textContent);
+const beforeCloseTimeouts = timers.timeouts.length;
+ws2.close();
+check("未配对后不自动重连", timers.timeouts.length === beforeCloseTimeouts && FakeWS.instances.length === 2);
+byId["pair-code"].value = "123456";
+let fetchReq = null;
+sandbox.fetch = (url, opts) => { fetchReq = { url: url, opts: opts }; return Promise.resolve({ json: () => Promise.resolve({ ok: true, token: "tkn-new" }) }); };
+byId["pair-btn"].dispatch("click", {});
+await new Promise((r) => setImmediate(r));
+await new Promise((r) => setImmediate(r));
+check("配对请求 POST /api/pair 带配对码", !!fetchReq && /\/api\/pair$/.test(fetchReq.url) && fetchReq.opts.method === "POST" && JSON.parse(fetchReq.opts.body).code === "123456", fetchReq ? fetchReq.url : "no fetch");
+check("配对成功保存 token 并隐藏浮层", localStorageStub._m["airk-token"] === "tkn-new" && byId["pair-overlay"].classList.contains("hidden"));
+check("配对成功后立即新建连接", FakeWS.instances.length === 3);
+const ws3 = FakeWS.instances[2];
+ws3.open();
+check("新连接用新 token 发 auth", sameMsg(lastSent(), { type: "auth", token: "tkn-new" }), JSON.stringify(lastSent()));
+ws3.onmessage({ data: JSON.stringify({ type: "welcome", version: 1, phase: 1 }) });
+check("新 token 连接后恢复已连接", byId["conn-state"].textContent === "已连接");
 
 console.log("RESULT: " + passed + "/" + (passed + failed) + " passed");
 process.exit(failed === 0 ? 0 : 1);

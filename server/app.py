@@ -1,15 +1,17 @@
-"""air-keyboard 服务端主体：HTTP 静态页面 + WebSocket 消息分发 + 注入调度。
+"""air-keyboard 服务端主体：HTTP 静态页面 + 配对 API + WebSocket 消息分发 + 注入调度。
 
-阶段一协议（详见 docs/protocol.md）：
-  客户端->服务端：key_down / key_up / text_input / mouse_move / mouse_click / mouse_scroll / ping
-  服务端->客户端：pong / welcome
+协议（详见 docs/protocol.md）：
+  配对：POST /api/pair {"code":"123456"} → {"ok":true,"token":"..."}
+  WebSocket 首条消息必须是 {"type":"auth","token":"..."}；失败回 {"type":"auth_failed"} 并关闭
+  客户端->服务端：auth / key_down / key_up / text_input / mouse_move / mouse_click / mouse_scroll / ping
+  服务端->客户端：pong / welcome / auth_failed
 """
 import asyncio
 import json
 import os
 from urllib.parse import unquote, urlparse
 
-from . import inject, keymap, wsproto
+from . import inject, keymap, pairing, wsproto
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
 
@@ -25,13 +27,15 @@ MIME = {
 
 HEARTBEAT_SECONDS = 5.0
 
+PAIR = None  # run_server 里初始化的 pairing.Pairing 实例
+
 
 def log(msg: str):
     print(f"[air-keyboard] {msg}", flush=True)
 
 
 async def _send_http(writer, status: int, ctype: str, body: bytes):
-    reason = {200: "OK", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed"}.get(status, "OK")
+    reason = {200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 429: "Too Many Requests"}.get(status, "OK")
     head = (
         f"HTTP/1.1 {status} {reason}\r\n"
         f"Content-Type: {ctype}\r\n"
@@ -189,8 +193,12 @@ async def handle_connection(reader, writer):
         except Exception:
             pass
         return
+    path_only = path.split("?")[0]
+    if method == "POST" and path_only == "/api/pair":
+        await _handle_pair(reader, writer, headers, peer)
+        return
     upgrade = headers.get("upgrade", "").lower()
-    if method == "GET" and path.split("?")[0] == "/ws" and upgrade == "websocket":
+    if method == "GET" and path_only == "/ws" and upgrade == "websocket":
         key = headers.get("sec-websocket-key", "")
         if not key:
             await _send_http(writer, 400, "text/plain", b"missing sec-websocket-key")
@@ -208,8 +216,30 @@ async def handle_connection(reader, writer):
         conn = wsproto.WSConnection(reader, writer)
         state = KeyState()
         lock = asyncio.Lock()
-        log(f"client connected: {peer}")
+        log(f"ws connected: {peer}")
+        # 鉴权：首条消息必须是 {"type":"auth","token":...}（10 秒内）
+        authed = False
+        try:
+            first = await asyncio.wait_for(conn.recv_message(), timeout=10)
+        except Exception:
+            first = None
+        if first is not None and PAIR is not None:
+            try:
+                m = json.loads(first)
+            except ValueError:
+                m = None
+            if isinstance(m, dict) and m.get("type") == "auth" and PAIR.check_token(m.get("token", "")):
+                authed = True
+        if not authed:
+            try:
+                await conn.send_text(json.dumps({"type": "auth_failed"}))
+            except Exception:
+                pass
+            conn.close()
+            log(f"ws auth failed: {peer}")
+            return
         await conn.send_text(json.dumps({"type": "welcome", "version": 1, "phase": 1, "elevated": inject.is_elevated()}))
+        log(f"client connected: {peer}")
         heartbeat = asyncio.create_task(_heartbeat(conn))
         try:
             while not conn.closed:
@@ -243,6 +273,49 @@ async def handle_connection(reader, writer):
         pass
 
 
+async def _handle_pair(reader, writer, headers, peer):
+    """POST /api/pair {"code":"123456"} → {"ok":true,"token":"..."}（配对码换长期 token）。"""
+    status = 400
+    body = b'{"ok":false,"error":"bad request"}'
+    try:
+        length = int(headers.get("content-length", "0") or "0")
+    except ValueError:
+        length = 0
+    if 0 < length <= 4096:
+        try:
+            raw = await asyncio.wait_for(reader.readexactly(length), timeout=5)
+            data = json.loads(raw.decode("utf-8", errors="replace"))
+            code = str(data.get("code", "")) if isinstance(data, dict) else ""
+        except Exception:
+            code = ""
+        ip = (peer[0] if peer else "?")
+        ok, reason = PAIR.try_pair(ip, code) if PAIR is not None else (False, "unavailable")
+        if ok:
+            status, body = 200, json.dumps({"ok": True, "token": PAIR.token}).encode()
+            log(f"pairing ok from {ip}")
+        else:
+            status = 429 if reason == "locked" else 403
+            body = json.dumps({"ok": False, "error": reason}).encode()
+            log(f"pairing failed from {ip}: {reason}")
+    await _send_http(writer, status, "application/json; charset=utf-8", body)
+    try:
+        writer.close()
+    except Exception:
+        pass
+
+
+async def _code_rotation(pair):
+    """配对码每 CODE_TTL 秒自动轮换，保持 pairing.json 最新供启动器面板显示。"""
+    while True:
+        await asyncio.sleep(30)
+        try:
+            if pair.rotate_if_needed():
+                pair._save()
+                log("配对码已轮换")
+        except Exception:
+            pass
+
+
 async def _heartbeat(conn: wsproto.WSConnection):
     try:
         while not conn.closed:
@@ -255,12 +328,16 @@ async def _heartbeat(conn: wsproto.WSConnection):
 
 
 async def run_server(host: str, port: int):
+    global PAIR
+    PAIR = pairing.Pairing()
     # DPI 感知与缩放系数实测（get_system_dpi 内部完成 SetProcessDPIAware）
     dpi = inject.get_system_dpi()
     inject.MOUSE_SCALE = dpi / 96.0
     server = await asyncio.start_server(handle_connection, host, port)
     log(f"listening on http://{host}:{port}/  (websocket: ws://{host}:{port}/ws)")
     log(f"system DPI {dpi} -> mouse scale {inject.MOUSE_SCALE:.3f}")
-    log("elevated: %s（游戏模式/管理员权限游戏需要提权，UIPI 权限墙）" % inject.is_elevated())
+    log("elevated: %s（管理员权限让提权运行的游戏也能接收注入）" % inject.is_elevated())
+    log(f"配对码：{PAIR.code}（{pairing.CODE_TTL // 60} 分钟内有效；在平板页面输入）")
+    asyncio.create_task(_code_rotation(PAIR))
     async with server:
         await server.serve_forever()
