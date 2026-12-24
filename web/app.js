@@ -28,6 +28,12 @@ function send(obj) {
   }
 }
 
+function sendKey(code, type) {
+  const m = { type: type, code: code };
+  if (gameMode) m.game = true;
+  send(m);
+}
+
 // ---------- 连接 ----------
 function setConn(cls, text) {
   connStateEl.className = "badge " + cls;
@@ -70,6 +76,9 @@ function connect() {
       const m = JSON.parse(ev.data);
       if (m.type === "pong" && typeof m.t === "number") {
         latencyEl.textContent = Math.round(performance.now() - m.t) + " ms";
+      } else if (m.type === "welcome") {
+        serverElevated = m.elevated !== false;
+        updateGameHint();
       }
     } catch (e) { /* ignore */ }
   };
@@ -111,6 +120,27 @@ if (imeBtn) {
     imeMode = !imeMode;
     imeBtn.classList.toggle("on", imeMode);
   });
+}
+
+// 游戏模式：按键走 PostMessage VK 路径（服务端实现），按住=持续动作
+let gameMode = false;
+let serverElevated = true;
+const gameBtn = document.getElementById("game-btn");
+if (gameBtn) {
+  gameBtn.addEventListener("click", () => {
+    gameMode = !gameMode;
+    gameBtn.classList.toggle("on", gameMode);
+    updateGameHint();
+  });
+}
+function updateGameHint() {
+  const hint = document.getElementById("hint");
+  if (!hint) return;
+  if (gameMode && !serverElevated) {
+    hint.textContent = "⚠ 游戏模式已开但服务未提权，注入会被系统权限墙拦截；请在启动器面板用「提权服务」重启";
+  } else {
+    hint.textContent = "阶段一：手输 IP 连接（自动发现见阶段三）";
+  }
 }
 // ---------- 键盘布局（ANSI 全尺寸横屏，按用户物理键盘排版；F 行可呼出） ----------
 // key(label, code, char, shiftChar, cls, widthUnit)
@@ -306,8 +336,8 @@ function startRepeat(k) {
   st.delayTimer = setTimeout(() => {
     st.active = true;
     st.intervalTimer = setInterval(() => {
-      send({ type: "key_up", code: k.code });
-      send({ type: "key_down", code: k.code });
+      sendKey(k.code, "key_up");
+      sendKey(k.code, "key_down");
     }, REPEAT_INTERVAL);
   }, REPEAT_DELAY);
 }
@@ -328,13 +358,14 @@ function onKeyPointerDown(e, k) {
   if (modName) {
     modState[modName] = true;
     e.currentTarget.classList.add("active");
-    send({ type: "key_down", code: k.code });
+    sendKey(k.code, "key_down");
     return;
   }
   const ch = charOf(k);
   const msg = { type: "key_down", code: k.code };
-  // IME 模式或非字符键：不带 char，服务端走 VK 路径
-  if (ch && !imeMode) msg.char = ch;
+  // IME 模式或非字符键：不带 char，服务端走 VK 路径；游戏模式恒走 VK 路径
+  if (ch && !imeMode && !gameMode) msg.char = ch;
+  if (gameMode) msg.game = true;
   const mods = currentMods();
   if (mods.length) msg.mods = mods;
   if (!imeMode) {
@@ -355,10 +386,10 @@ function onKeyPointerUp(e, k) {
     modState[modName] = false;
     const el = keyEls.get(k.code);
     if (el) el.classList.remove("active");
-    send({ type: "key_up", code: k.code });
+    sendKey(k.code, "key_up");
     return;
   }
-  send({ type: "key_up", code: k.code });
+  sendKey(k.code, "key_up");
 }
 
 

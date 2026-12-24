@@ -65,22 +65,36 @@ async def serve_static(path: str, writer) -> None:
 
 
 class KeyState:
-    """每连接的按键状态：记录哪些键以 VK 方式按下（等待 key_up）。"""
+    """每连接的按键状态：记录哪些键以按下语义挂起（等待 key_up）。
+
+    游戏模式（msg["game"]=true）：所有键走 PostMessage VK 路径并保留按住/抬起语义——
+    游戏/反作弊丢弃 SendInput 注入事件但读取窗口消息队列（实测原神 2026-12-24）。
+    """
 
     def __init__(self):
         self.vk_held = set()
 
     def key_down(self, msg: dict):
+        game = bool(msg.get("game"))
         code = msg.get("code", "")
+        vk = keymap.VK_CODE_MAP.get(code)
+        ext = code in keymap.EXTENDED_KEYS
+        if game:
+            if vk is None or code in self.vk_held:
+                return
+            hwnd = inject.get_foreground_hwnd()
+            if hwnd:
+                inject.post_message_key(hwnd, vk, False, ext)
+            self.vk_held.add(code)
+            return
         char = msg.get("char")
         mods = [m for m in (msg.get("mods") or []) if m in keymap.MODIFIER_CODES]
-        vk = keymap.VK_CODE_MAP.get(code)
         if vk is None:
             return
         # 纯修饰键：真实 VK 按下并记录，供后续组合键与 key_up 使用
         if code in keymap.MODIFIER_CODES:
             if code not in self.vk_held:
-                inject.key_event(vk, False, extended=code in keymap.EXTENDED_KEYS)
+                inject.key_event(vk, False, extended=ext)
                 self.vk_held.add(code)
             return
         # 字符键且不带 Ctrl/Alt/Win：Unicode 直注（绕过输入法，中英混输同一通道）
@@ -89,7 +103,6 @@ class KeyState:
             return
         # 其余走 VK：组合键一次性 burst（按下->抬起），已按住的修饰键不重复按
         new_mods = [m for m in mods if m not in self.vk_held]
-        ext = code in keymap.EXTENDED_KEYS
         for m in new_mods:
             inject.key_event(keymap.VK_CODE_MAP[m], False, extended=m in keymap.EXTENDED_KEYS)
         inject.key_event(vk, False, extended=ext)
@@ -98,10 +111,20 @@ class KeyState:
             inject.key_event(keymap.VK_CODE_MAP[m], True)
 
     def key_up(self, msg: dict):
+        game = bool(msg.get("game"))
         code = msg.get("code", "")
-        if code in self.vk_held:
-            inject.key_event(keymap.VK_CODE_MAP[code], True, extended=code in keymap.EXTENDED_KEYS)
-            self.vk_held.discard(code)
+        if code not in self.vk_held:
+            return
+        vk = keymap.VK_CODE_MAP.get(code)
+        self.vk_held.discard(code)
+        if vk is None:
+            return
+        if game:
+            hwnd = inject.get_foreground_hwnd()
+            if hwnd:
+                inject.post_message_key(hwnd, vk, True, code in keymap.EXTENDED_KEYS)
+        else:
+            inject.key_event(vk, True, extended=code in keymap.EXTENDED_KEYS)
 
     def reset(self):
         self.vk_held.clear()
@@ -124,7 +147,12 @@ async def handle_ws_message(conn: wsproto.WSConnection, state: KeyState, raw: st
     elif mtype == "text_input":
         text = msg.get("text")
         if isinstance(text, str) and text:
-            await asyncio.to_thread(inject.text_inject, text)
+            if msg.get("game"):
+                hwnd = inject.get_foreground_hwnd()
+                if hwnd:
+                    await asyncio.to_thread(inject.post_message_text, hwnd, text)
+            else:
+                await asyncio.to_thread(inject.text_inject, text)
     elif mtype == "mouse_move":
         try:
             inject.mouse_move(int(msg.get("dx", 0)), int(msg.get("dy", 0)))
@@ -170,7 +198,7 @@ async def handle_connection(reader, writer):
         state = KeyState()
         lock = asyncio.Lock()
         log(f"client connected: {peer}")
-        await conn.send_text(json.dumps({"type": "welcome", "version": 1, "phase": 1}))
+        await conn.send_text(json.dumps({"type": "welcome", "version": 1, "phase": 1, "elevated": inject.is_elevated()}))
         heartbeat = asyncio.create_task(_heartbeat(conn))
         try:
             while not conn.closed:
@@ -219,5 +247,6 @@ async def run_server(host: str, port: int):
     server = await asyncio.start_server(handle_connection, host, port)
     log(f"listening on http://{host}:{port}/  (websocket: ws://{host}:{port}/ws)")
     log(f"system DPI {dpi} -> mouse scale {inject.MOUSE_SCALE:.3f}")
+    log("elevated: %s（游戏模式/管理员权限游戏需要提权，UIPI 权限墙）" % inject.is_elevated())
     async with server:
         await server.serve_forever()

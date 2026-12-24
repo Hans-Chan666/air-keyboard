@@ -109,6 +109,7 @@ class Launcher:
         self.root.geometry("440x380")
         self.root.configure(bg=BG)
         self.proc = None
+        self._elev_managed = False
         self.logq = queue.Queue()
         self._quitting = False
         self.tray_ok = False
@@ -141,6 +142,8 @@ class Launcher:
         self.stop_btn.pack(side="left", padx=6, pady=6)
         self.quit_btn = tk.Button(self.root, text="退出程序", command=self._quit, bg=PANEL, fg=FG, relief="flat", padx=10, pady=6)
         self.quit_btn.pack(side="left", padx=6, pady=6)
+        self.elev_btn = tk.Button(self.root, text="提权服务", command=self.elevate_start, bg=PANEL, fg=FG, relief="flat", padx=10, pady=6, title="以管理员权限重启服务（原神等提权运行的游戏需要，网页端开「游戏」模式用）")
+        self.elev_btn.pack(side="left", padx=6, pady=6)
         self.log = tk.Text(self.root, height=8, bg=PANEL, fg=DIM, relief="flat", font=("Consolas", 9))
         self.log.pack(fill="both", expand=True, padx=10, pady=4)
         hint = tk.Label(self.root, text="提示：点右上角 × 最小化到托盘（服务继续运行）；托盘图标右键菜单可显示/停止/退出；平板需与电脑同一 WiFi。", bg=BG, fg=DIM, font=("Segoe UI", 9), wraplength=410, justify="left")
@@ -178,6 +181,26 @@ class Launcher:
         threading.Thread(target=self._pump, args=(self.proc,), daemon=True).start()
         self.stop_btn.config(state="normal")
         self.log.insert("end", "[launcher] 启动服务（端口 " + port + "）…\n")
+        self.log.see("end")
+
+    def elevate_start(self):
+        """以管理员权限重启服务（独立进程，UAC 弹窗确认）。
+
+        原神等以 HIGH 完整性运行的游戏：UIPI 权限墙要求注入方不低于目标级别，
+        且 PostMessage 游戏模式也需同级；普通子进程服务为 MEDIUM，游戏模式下会被拦。
+        """
+        self.stop()
+        port = self.port_var.get().strip() or DEFAULT_PORT
+        try:
+            shell32 = ctypes.windll.shell32
+            shell32.ShellExecuteW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.c_int]
+            shell32.ShellExecuteW(None, "runas", sys.executable, "-m server --port " + port, ROOT, 0)
+        except Exception as exc:
+            messagebox.showerror("air-keyboard", "提权启动失败: " + str(exc))
+            return
+        self._elev_managed = True
+        self.start_btn.config(state="disabled")
+        self.log.insert("end", "[launcher] 服务已提权启动（脱离进程；网页开「游戏」模式可用）\n")
         self.log.see("end")
 
     def _pump(self, proc):
@@ -440,6 +463,8 @@ class Launcher:
 
     def _poll_status(self):
         running = self.proc is not None and self.proc.poll() is None
+        if not running and self._elev_managed and self.proc is None:
+            running = port_busy(int(self.port_var.get().strip() or DEFAULT_PORT))
         if running:
             self.status_lbl.config(text="● 运行中  " + self.url_lbl.cget("text"), fg=OK)
         else:

@@ -218,3 +218,56 @@ def get_system_dpi() -> int:
             return int(winreg.QueryValueEx(k, "AppliedDPI")[0]) or 96
     except Exception:
         return 96
+
+
+# ---- 游戏模式：PostMessage 直发窗口消息队列 ----
+# 实测（2026-12-24 原神）：SendInput 的注入事件会被游戏/反作弊按注入标志丢弃（提权也丢），
+# 但 PostMessage 直发 WM_KEYDOWN/WM_KEYUP 能绕过该钩子，游戏消息循环照常消费。
+# 另：UIPI 权限墙要求本进程不低于目标窗口完整性级别（原神以 HIGH 运行 → 服务需提权）。
+WM_KEYDOWN = 0x0100
+WM_KEYUP = 0x0101
+WM_CHAR = 0x0102
+
+user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, ctypes.c_longlong]
+user32.PostMessageW.restype = wintypes.BOOL
+
+
+def get_foreground_hwnd():
+    return user32.GetForegroundWindow()
+
+
+def post_message_key(hwnd, vk, up=False, extended=False):
+    lp = 1  # 重复计数
+    if extended:
+        lp |= 1 << 24
+    if up:
+        lp |= 1 << 30  # transition state
+    user32.PostMessageW(hwnd, WM_KEYUP if up else WM_KEYDOWN, vk, lp)
+
+
+def post_message_text(hwnd, text, char_interval=0.005):
+    for ch in text:
+        user32.PostMessageW(hwnd, WM_CHAR, ord(ch), 1)
+        if char_interval > 0:
+            time.sleep(char_interval)
+
+
+class TOKEN_ELEVATION(ctypes.Structure):
+    _fields_ = [("TokenIsElevated", wintypes.DWORD)]
+
+
+def is_elevated() -> bool:
+    """进程是否以管理员权限运行（UIPI 判定用：低完整性进程无法注入高完整性窗口）。"""
+    try:
+        k32 = ctypes.windll.kernel32
+        adv = ctypes.windll.advapi32
+        tok = wintypes.HANDLE()
+        if not adv.OpenProcessToken(k32.GetCurrentProcess(), 0x0008, ctypes.byref(tok)):
+            return False
+        elev = TOKEN_ELEVATION()
+        size = wintypes.DWORD()
+        ok = adv.GetTokenInformation(tok, 20, ctypes.byref(elev), ctypes.sizeof(elev), ctypes.byref(size))
+        k32.CloseHandle(tok)
+        return bool(ok and elev.TokenIsElevated)
+    except Exception:
+        return False
