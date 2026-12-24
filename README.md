@@ -48,10 +48,15 @@
     python -m server
     python tests/target_window.py   # 另开一个终端：打开测试目标窗口
     python tests/ws_client_test.py  # 再开一个终端：模拟平板，10 项断言
-    node tests/web_smoke_test.mjs   # 网页端 DOM 桩烟测（43 项断言，需 Node）
+    node tests/web_smoke_test.mjs   # 网页端 DOM 桩烟测（54 项断言，需 Node）
+    python tests/pairing_test.py 8766  # 配对/鉴权端到端（先临时起一个 python -m server --port 8766）
 
 ## 阶段一已知限制
 
 - 无 mDNS 自动发现，需手输 IP → 阶段三
 - 无窗口标题回传、无 Caps Lock 指示灯 → 阶段二
 - 中文无候选词联想（刻意绕过输入法；远程 IME 为阶段二可选项）
+
+## 许可
+
+[MIT License](LICENSE) © 2026 Hans-Chan666
