@@ -298,13 +298,17 @@ class Launcher:
 
         轮询 NotifyIconSettings 里 ExecutablePath 匹配本进程的子键，把 IsPromoted 置 1，
         让图标直接显示在任务栏托盘（只动自己的子键，不改全局策略）。
+        shell 可能延迟创建子键（不保证 NIM_ADD 后立即可见），启动时一次性窗口不可靠，
+        故改为进程存活期间低频扫描，并写日志便于诊断。
         """
         try:
             import winreg
             base = r"Control Panel\NotifyIconSettings"
             target = os.path.normcase(sys.executable)
-            deadline = time.time() + 10
-            while time.time() < deadline:
+            self._tray_log("promote start target=%r" % target)
+            logged = False
+            sweeps = 0
+            while not self._quitting:
                 matched = 0
                 changed = False
                 try:
@@ -317,13 +321,20 @@ class Launcher:
                                 i += 1
                             except OSError:
                                 break
+                        if sweeps < 3:
+                            self._tray_log("promote enum: %d keys" % len(names))
                         for name in names:
                             try:
-                                with winreg.OpenKey(root, name, 0, winreg.KEY_WRITE) as k:
+                                # KEY_WRITE 不含读权限：QueryValueEx 会 Access Denied，必须同时开 KEY_READ
+                                with winreg.OpenKey(root, name, 0, winreg.KEY_READ | winreg.KEY_WRITE) as k:
                                     try:
                                         exe, _ = winreg.QueryValueEx(k, "ExecutablePath")
-                                    except OSError:
+                                    except Exception as qexc:
+                                        if sweeps < 6:
+                                            self._tray_log("query fail %s: %r" % (name, qexc))
                                         continue
+                                    if sweeps < 6 and "python" in (exe or "").lower():
+                                        self._tray_log("scan %s exe=%r eq=%s" % (name, exe, os.path.normcase(exe or "") == target))
                                     if os.path.normcase(exe or "") != target:
                                         continue
                                     matched += 1
@@ -334,15 +345,21 @@ class Launcher:
                                     if cur != 1:
                                         winreg.SetValueEx(k, "IsPromoted", 0, winreg.REG_DWORD, 1)
                                         changed = True
-                            except OSError:
+                                        self._tray_log("promote %s -> IsPromoted=1" % name)
+                            except OSError as oexc:
+                                if sweeps < 6:
+                                    self._tray_log("openkey fail %s: %r" % (name, oexc))
                                 continue
-                except OSError:
-                    pass
-                if matched and not changed:
-                    return
-                time.sleep(0.5)
-        except Exception:
-            pass
+                except Exception as exc:
+                    if sweeps < 6:
+                        self._tray_log("sweep exception: %r" % exc)
+                if not logged:
+                    self._tray_log("promote sweep: matched=%s changed=%s" % (matched, changed))
+                    logged = True
+                sweeps += 1
+                time.sleep(5)
+        except Exception as exc:
+            self._tray_log("promote thread exception: %r" % exc)
     def _on_wndproc(self, hwnd, msg, wp, lp):
         user32 = self._user32
         if msg == WM_HOTKEY and wp == HOTKEY_ID:
