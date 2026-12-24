@@ -106,8 +106,13 @@ class Launcher:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("air-keyboard 启动器")
-        self.root.geometry("440x380")
+        self.root.geometry("460x440")
+        self.root.minsize(420, 400)
         self.root.configure(bg=BG)
+        try:
+            self.root.iconbitmap(os.path.join(ROOT, "launcher.ico"))
+        except Exception:
+            pass
         self.proc = None
         self._elev_managed = False
         self.logq = queue.Queue()
@@ -121,35 +126,53 @@ class Launcher:
         self.root.after(500, self._poll_status)
 
     def _build(self):
-        title = tk.Label(self.root, text="air-keyboard 启动器", bg=BG, fg=FG, font=("Segoe UI", 14, "bold"))
-        title.pack(anchor="w", padx=10, pady=(8, 2))
-        self.status_lbl = tk.Label(self.root, text="● 未启动", bg=BG, fg=DIM, font=("Segoe UI", 11))
-        self.status_lbl.pack(anchor="w", padx=10)
-        row = tk.Frame(self.root, bg=BG)
-        row.pack(fill="x", padx=10, pady=4)
-        self.url_lbl = tk.Label(row, text="", bg=BG, fg=FG, font=("Consolas", 11))
+        root = self.root
+        title = tk.Label(root, text="air-keyboard 启动器", bg=BG, fg=FG, font=("Segoe UI", 14, "bold"))
+        title.pack(anchor="w", padx=12, pady=(10, 4))
+
+        # 状态行：徽章 + 运行方式说明（短文案，绝不撑宽窗口——之前长状态把日志区挤成了一条竖线）
+        status_row = tk.Frame(root, bg=BG)
+        status_row.pack(fill="x", padx=12)
+        self.status_lbl = tk.Label(status_row, text="● 未启动", bg=BG, fg=DIM, font=("Segoe UI", 11, "bold"))
+        self.status_lbl.pack(side="left")
+        self.mode_lbl = tk.Label(status_row, text="", bg=BG, fg=DIM, font=("Segoe UI", 10))
+        self.mode_lbl.pack(side="left", padx=(8, 0))
+
+        # 平板访问地址行
+        addr_row = tk.Frame(root, bg=BG)
+        addr_row.pack(fill="x", padx=12, pady=(8, 2))
+        self.url_lbl = tk.Label(addr_row, text="", bg=BG, fg=FG, font=("Consolas", 11))
         self.url_lbl.pack(side="left")
-        copy_btn = tk.Button(row, text="复制平板地址", command=self.copy_url, bg=PANEL, fg=FG, relief="flat", padx=8)
-        copy_btn.pack(side="left", padx=8)
-        port_row = tk.Frame(self.root, bg=BG)
-        port_row.pack(fill="x", padx=10)
-        tk.Label(port_row, text="端口:", bg=BG, fg=DIM).pack(side="left")
+        self.copy_btn = tk.Button(addr_row, text="复制平板地址", command=self.copy_url, bg=PANEL, fg=FG, relief="flat", padx=10, pady=2)
+        self.copy_btn.pack(side="left", padx=8)
+
+        # 端口
+        port_row = tk.Frame(root, bg=BG)
+        port_row.pack(fill="x", padx=12, pady=(2, 6))
+        tk.Label(port_row, text="端口", bg=BG, fg=DIM).pack(side="left")
         self.port_var = tk.StringVar(value=DEFAULT_PORT)
         self.port_var.trace_add("write", lambda *a: self.update_url_label())
-        tk.Entry(port_row, textvariable=self.port_var, width=8, bg=PANEL, fg=FG, insertbackground=FG).pack(side="left", padx=4)
-        self.start_btn = tk.Button(self.root, text="启动服务", command=self.start, bg=ACCENT, fg="white", relief="flat", padx=16, pady=6)
-        self.start_btn.pack(side="left", padx=10, pady=6)
-        self.stop_btn = tk.Button(self.root, text="停止服务", command=self.stop, bg=PANEL, fg=FG, relief="flat", padx=16, pady=6, state="disabled")
-        self.stop_btn.pack(side="left", padx=6, pady=6)
-        self.quit_btn = tk.Button(self.root, text="退出程序", command=self._quit, bg=PANEL, fg=FG, relief="flat", padx=10, pady=6)
-        self.quit_btn.pack(side="left", padx=6, pady=6)
-        # 注意：tk.Button 不认 title 选项（传了会 TclError 直接崩启动）；提示放 log 区
-        self.elev_btn = tk.Button(self.root, text="提权服务", command=self.elevate_start, bg=PANEL, fg=FG, relief="flat", padx=10, pady=6)
-        self.elev_btn.pack(side="left", padx=6, pady=6)
-        self.log = tk.Text(self.root, height=8, bg=PANEL, fg=DIM, relief="flat", font=("Consolas", 9))
-        self.log.pack(fill="both", expand=True, padx=10, pady=4)
-        hint = tk.Label(self.root, text="提示：点右上角 × 最小化到托盘（服务继续运行）；托盘图标右键菜单可显示/停止/退出；平板需与电脑同一 WiFi。", bg=BG, fg=DIM, font=("Segoe UI", 9), wraplength=410, justify="left")
-        hint.pack(anchor="w", padx=10, pady=(0, 6))
+        self.port_entry = tk.Entry(port_row, textvariable=self.port_var, width=7, bg=PANEL, fg=FG, insertbackground=FG)
+        self.port_entry.pack(side="left", padx=(6, 0))
+
+        # 按钮行
+        btn_row = tk.Frame(root, bg=BG)
+        btn_row.pack(fill="x", padx=12, pady=(0, 6))
+        self.start_btn = tk.Button(btn_row, text="启动服务", command=self.start, bg=ACCENT, fg="white", relief="flat", padx=12, pady=6)
+        self.start_btn.pack(side="left")
+        self.stop_btn = tk.Button(btn_row, text="停止服务", command=self.stop, bg=PANEL, fg=FG, relief="flat", padx=12, pady=6, state="disabled")
+        self.stop_btn.pack(side="left", padx=(6, 0))
+        self.elev_btn = tk.Button(btn_row, text="提权服务", command=self.elevate_start, bg=PANEL, fg=FG, relief="flat", padx=12, pady=6)
+        self.elev_btn.pack(side="left", padx=(6, 0))
+        self.quit_btn = tk.Button(btn_row, text="退出程序", command=self._quit, bg=PANEL, fg=FG, relief="flat", padx=12, pady=6)
+        self.quit_btn.pack(side="right")
+
+        # 日志区（占满剩余空间）
+        self.log = tk.Text(root, height=7, bg=PANEL, fg=DIM, relief="flat", font=("Consolas", 9), wrap="word")
+        self.log.pack(fill="both", expand=True, padx=12, pady=(2, 4))
+
+        hint = tk.Label(root, text="× 最小化到托盘（服务继续运行）；Ctrl+Alt+K 或再次双击快捷方式唤回面板。游戏场景：先「提权服务」，再接平板并开「电脑输入法」。", bg=BG, fg=DIM, font=("Segoe UI", 9), wraplength=430, justify="left")
+        hint.pack(anchor="w", padx=12, pady=(0, 8))
         self.update_url_label()
 
     def update_url_label(self):
@@ -165,7 +188,7 @@ class Launcher:
             return
         port = self.port_var.get().strip() or DEFAULT_PORT
         if port_busy(int(port)):
-            messagebox.showwarning("air-keyboard", "端口 " + port + " 已被占用：服务可能已在别处运行。")
+            messagebox.showwarning("air-keyboard", "端口 " + port + " 已被占用：可能已有服务在运行（如提权服务）。\n可点「停止服务」结束它，或直接使用现有服务。")
             return
         env = dict(os.environ)
         env["PYTHONIOENCODING"] = "utf-8"
@@ -186,13 +209,21 @@ class Launcher:
         self.log.see("end")
 
     def elevate_start(self):
-        """以管理员权限重启服务（独立进程，UAC 弹窗确认）。
+        """以管理员权限启动服务（独立进程，UAC 弹窗确认）。
 
         原神等以 HIGH 完整性运行的游戏：UIPI 权限墙要求注入方不低于目标级别，
-        且 PostMessage 游戏模式也需同级；普通子进程服务为 MEDIUM，游戏模式下会被拦。
+        普通子进程服务为 MEDIUM，注入会被系统拦截；只有提权后游戏才收得到按键。
         """
-        self.stop()
+        if self.proc is not None:
+            self.stop()  # 只停本面板拉起的普通子进程
         port = self.port_var.get().strip() or DEFAULT_PORT
+        try:
+            if port_busy(int(port)):
+                messagebox.showwarning("air-keyboard", "端口 " + port + " 已有服务在运行。\n如需切换为提权服务，请先点「停止服务」再点「提权服务」。")
+                return
+        except ValueError:
+            messagebox.showerror("air-keyboard", "端口号无效")
+            return
         try:
             shell32 = ctypes.windll.shell32
             shell32.ShellExecuteW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.c_int]
@@ -200,9 +231,7 @@ class Launcher:
         except Exception as exc:
             messagebox.showerror("air-keyboard", "提权启动失败: " + str(exc))
             return
-        self._elev_managed = True
-        self.start_btn.config(state="disabled")
-        self.log.insert("end", "[launcher] 服务已提权启动（脱离进程；网页开「游戏」模式可用）\n")
+        self.log.insert("end", "[launcher] 已请求提权启动服务（UAC 确认后生效）；游戏场景请在网页开启「电脑输入法」\n")
         self.log.see("end")
 
     def _pump(self, proc):
@@ -213,7 +242,7 @@ class Launcher:
             pass
         self.logq.put("[launcher] 服务进程退出（code " + str(proc.poll()) + ")")
 
-    def stop(self):
+    def _stop_child(self):
         proc = self.proc
         self.proc = None
         self.stop_btn.config(state="disabled")
@@ -225,6 +254,53 @@ class Launcher:
                 proc.kill()
         self.log.insert("end", "[launcher] 服务已停止\n")
         self.log.see("end")
+
+    def _listening_pid(self, port):
+        """查谁在监听指定端口（netstat 解析，纯 stdlib）。"""
+        try:
+            out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, timeout=5, creationflags=CREATE_NO_WINDOW).stdout
+            for line in out.splitlines():
+                parts = line.split()
+                if len(parts) >= 5 and parts[3].upper() == "LISTENING" and parts[1].endswith(":" + str(port)):
+                    try:
+                        return int(parts[4])
+                    except ValueError:
+                        return None
+        except Exception:
+            pass
+        return None
+
+    def _stop_external(self):
+        """停止外部/提权服务：普通权限杀不掉高完整性进程，走 UAC 提权 taskkill。"""
+        port = self.port_var.get().strip() or DEFAULT_PORT
+        try:
+            pid = self._listening_pid(int(port))
+        except ValueError:
+            pid = None
+        if not pid:
+            self.log.insert("end", "[launcher] 没有可停止的服务\n")
+            self.log.see("end")
+            return
+        if not messagebox.askyesno("air-keyboard", "服务由外部/提权进程运行（PID %d）。\n停止它需要管理员权限（会弹出 UAC 确认），继续？" % pid):
+            return
+        try:
+            shell32 = ctypes.windll.shell32
+            shell32.ShellExecuteW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.c_int]
+            r = shell32.ShellExecuteW(None, "runas", "taskkill.exe", "/F /PID %d" % pid, None, 0)
+            if r <= 32:
+                messagebox.showerror("air-keyboard", "提权停止失败（可能取消了 UAC 确认）")
+                return
+        except Exception as exc:
+            messagebox.showerror("air-keyboard", "提权停止失败: " + str(exc))
+            return
+        self.log.insert("end", "[launcher] 已请求管理员权限结束外部服务（PID %d）\n" % pid)
+        self.log.see("end")
+
+    def stop(self):
+        if self.proc is not None:
+            self._stop_child()
+        else:
+            self._stop_external()
 
     # ---- 系统托盘 ----
     def _setup_tray(self):
@@ -432,7 +508,8 @@ class Launcher:
 
     def _quit(self):
         self._quitting = True
-        self.stop()
+        if self.proc is not None:
+            self._stop_child()  # 只停本面板拉起的子进程；外部/提权服务不在此处终止
         if self.tray_ok:
             try:
                 self._user32.UnregisterHotKey(self._hwnd, HOTKEY_ID)
@@ -473,17 +550,27 @@ class Launcher:
         running = self.proc is not None and self.proc.poll() is None
         external = False
         if not running and self.proc is None:
-            # 端口被占但非本面板子进程：提权/外部实例在跑（游戏模式常见）
-            external = port_busy(int(self.port_var.get().strip() or DEFAULT_PORT))
+            try:
+                external = port_busy(int(self.port_var.get().strip() or DEFAULT_PORT))
+            except ValueError:
+                external = False
         if running:
-            self.status_lbl.config(text="● 运行中  " + self.url_lbl.cget("text"), fg=OK)
+            self.status_lbl.config(text="● 运行中", fg=OK)
+            self.mode_lbl.config(text="本面板启动（普通权限）", fg=DIM)
+            self.start_btn.config(state="disabled")
+            self.stop_btn.config(state="normal")
         elif external:
-            self.status_lbl.config(text="● 运行中（外部/提权服务，非本面板拉起）  " + self.url_lbl.cget("text"), fg=OK)
+            self.status_lbl.config(text="● 运行中", fg=OK)
+            self.mode_lbl.config(text="外部/提权服务（非本面板拉起）", fg=DIM)
+            self.start_btn.config(state="disabled")
+            self.stop_btn.config(state="normal")
         else:
             if self.proc is not None:
                 self.proc = None
-                self.stop_btn.config(state="disabled")
             self.status_lbl.config(text="● 未启动", fg=DIM)
+            self.mode_lbl.config(text="")
+            self.start_btn.config(state="normal")
+            self.stop_btn.config(state="disabled")
         if running != self._last_running:
             self._last_running = running
             self._update_tip(running)
