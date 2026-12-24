@@ -12,6 +12,10 @@
 
 ![启动器面板](docs/images/launcher.png)
 
+平板端页面（浏览器打开即用，零安装）：
+
+![平板端页面](docs/images/tablet-ui.jpg)
+
 ## 特点
 
 - **平板零安装**：只用浏览器（HarmonyOS / Android / iOS 都行），无需装 App；可「添加到桌面」当独立窗口用

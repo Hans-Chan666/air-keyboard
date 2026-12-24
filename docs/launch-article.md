@@ -1,6 +1,6 @@
 # 发布文章草稿（air-keyboard）
 
-> 使用说明：主文章适合掘金 / 知乎 / 少数派 / 博客；短版适合即刻 / 小红书 / 微博 / 朋友圈。发布前请按平台调性删改，配图可用 `docs/images/launcher.png`（启动器面板）。
+> 使用说明：主文章适合掘金 / 知乎 / 少数派 / 博客；短版适合即刻 / 小红书 / 微博 / 朋友圈。发布前请按平台调性删改，配图可用 `docs/images/launcher.png`（启动器面板）和 `docs/images/tablet-ui.jpg`（平板端页面）。
 
 ---
 
@@ -17,6 +17,8 @@
 开源地址：<https://github.com/Hans-Chan666/air-keyboard>（MIT）
 
 ![启动器面板](images/launcher.png)
+
+![平板端页面](images/tablet-ui.jpg)
 
 #### 它能做什么
 
