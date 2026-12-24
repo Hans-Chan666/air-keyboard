@@ -375,7 +375,10 @@ class Launcher:
         user32.AppendMenuW(menu, MF_STRING, MENU_STOP, "停止服务")
         user32.AppendMenuW(menu, MF_STRING, MENU_EXIT, "退出")
         user32.SetForegroundWindow(self._hwnd)
-        cmd = user32.TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD, 0, 0, 0, self._hwnd, None)
+        # 菜单锚在光标处（右键图标时光标就在图标上）；写死 (0,0) 会弹到屏幕左上角
+        pt = wintypes.POINT()
+        user32.GetCursorPos(ctypes.byref(pt))
+        cmd = user32.TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD, pt.x, pt.y, 0, self._hwnd, None)
         user32.DestroyMenu(menu)
         if cmd == MENU_SHOW:
             self._restore()
