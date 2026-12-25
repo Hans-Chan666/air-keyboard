@@ -25,6 +25,7 @@
 
 - code 采用 JS KeyboardEvent.code 命名（KeyA、Digit1、Enter、ShiftLeft、ArrowLeft、F1…）。
 - char：存在且不含 Ctrl/Alt/Win 修饰时，服务端走 KEYEVENTF_UNICODE 直注（绕过输入法，中英混输同一通道）；否则走 VK 路径。
+- char 由网页端按键 + Shift 决定；直输模式下 Caps Lock 只影响字母（Caps 开 → 大写，Shift 临时反转；数字/符号只受 Shift 影响，与物理键盘一致）。
 - mods：平板端当前按下的其余修饰键（如 ["ControlLeft"]）。
 - 纯修饰键按下（如单独 Shift）只发 code 不带 char，服务端以真实 VK 按住并记录，供组合键与 key_up 使用。
 

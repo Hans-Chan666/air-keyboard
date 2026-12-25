@@ -386,9 +386,17 @@ function currentMods() {
   return mods;
 }
 
+// 字母键判定：k.char 是小写字母且 k.shift 是对应大写字母（数字/符号/Caps 不影响）
+function isLetterKey(k) {
+  return typeof k.char === "string" && k.char.length === 1 && k.char >= "a" && k.char <= "z"
+    && typeof k.shift === "string" && k.shift.length === 1 && k.shift >= "A" && k.shift <= "Z";
+}
+
 function charOf(k) {
   if (!k.char) return null;
-  return (modState.shift && k.shift) ? k.shift : k.char;
+  // 直输模式下 Caps 对字母生效：Caps 开 → 大写，Shift 临时反转成小写；数字/符号仍只由 Shift 决定
+  const upper = isLetterKey(k) ? (capsOn !== !!modState.shift) : !!modState.shift;
+  return (upper && k.shift) ? k.shift : k.char;
 }
 
 // 中文开关：开 = 字符键发原始键码（电脑输入法出候选，候选窗在电脑端）；关 = Unicode 直注绕过输入法

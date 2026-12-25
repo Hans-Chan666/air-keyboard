@@ -325,6 +325,29 @@ ptr(capsEl, "pointerdown");
 check("再次点 Caps 本地先行翻转亮", capsEl.classList.contains("caps-on"));
 ptr(capsEl, "pointerup");
 
+// Caps Lock 对直输字符的实际影响（物理键盘行为：Caps 只作用于字母，Shift 在 Caps 开时反转字母大小写）
+ptr(findKey("KeyA"), "pointerdown");
+check("Caps 开启时直输 A -> 大写字符 A", sameMsg(lastSent(), { type: "key_down", code: "KeyA", char: "A" }), JSON.stringify(lastSent()));
+ptr(findKey("KeyA"), "pointerup");
+ptr(findKey("ShiftLeft"), "pointerdown");
+ptr(findKey("KeyA"), "pointerdown");
+check("Caps 开启 + Shift 按 A -> 小写 a（Shift 反转）", sameMsg(lastSent(), { type: "key_down", code: "KeyA", char: "a", mods: ["ShiftLeft"] }), JSON.stringify(lastSent()));
+ptr(findKey("KeyA"), "pointerup");
+ptr(findKey("ShiftLeft"), "pointerup");
+ptr(findKey("Digit1"), "pointerdown");
+check("Caps 开启不影响数字键（1）", sameMsg(lastSent(), { type: "key_down", code: "Digit1", char: "1" }), JSON.stringify(lastSent()));
+ptr(findKey("Digit1"), "pointerup");
+ptr(findKey("ShiftLeft"), "pointerdown");
+ptr(findKey("Digit1"), "pointerdown");
+check("Caps 开启时 Shift+1 仍是 !（符号不受 Caps 影响）", sameMsg(lastSent(), { type: "key_down", code: "Digit1", char: "!", mods: ["ShiftLeft"] }), JSON.stringify(lastSent()));
+ptr(findKey("Digit1"), "pointerup");
+ptr(findKey("ShiftLeft"), "pointerup");
+ptr(capsEl, "pointerdown"); ptr(capsEl, "pointerup");
+check("再点一次 Caps 灯灭", !capsEl.classList.contains("caps-on"));
+ptr(findKey("KeyA"), "pointerdown");
+check("Caps 关闭后 A 恢复小写 a", sameMsg(lastSent(), { type: "key_down", code: "KeyA", char: "a" }), JSON.stringify(lastSent()));
+ptr(findKey("KeyA"), "pointerup");
+
 // ---------- 16. 触控板回归：单指移动/轻点、双指右键/滚动、取消不误触 ----------
 const tp = byId["touchpad"];
 const countClicks = () => ws3.sent.filter((m) => m.type === "mouse_click").length;
