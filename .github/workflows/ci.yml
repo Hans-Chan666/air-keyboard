@@ -33,9 +33,6 @@ jobs:
       - name: Web smoke test (DOM stub)
         run: node tests/web_smoke_test.mjs
 
-      - name: Foreground window info test
-        run: python tests/window_info_test.py
-
       - name: Pairing / auth e2e
         shell: pwsh
         run: |

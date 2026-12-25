@@ -7,7 +7,6 @@
 - 本模块为同步阻塞实现；异步服务端请用 asyncio.to_thread 包裹调用。
 """
 import ctypes
-import os
 import time
 from ctypes import wintypes
 
@@ -221,93 +220,6 @@ def mouse_scroll(delta: int):
 def caps_lock_on() -> bool:
     """Caps Lock 当前是否开启（GetKeyState 的 toggle 位；VK_CAPITAL = 0x14）。"""
     return bool(user32.GetKeyState(0x14) & 1)
-
-
-# ---- 前台窗口信息（窗口标题回传） ----
-# 平板看不到电脑屏幕，不知道按键会落进哪个窗口。这里读取当前前台窗口的标题和
-# 进程名，由 app.py 随 welcome 下发并在变化时主动推送，供平板显示「当前窗口」。
-MAX_TITLE_CHARS = 120
-
-user32.GetForegroundWindow.restype = wintypes.HWND
-user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
-user32.GetWindowTextLengthW.restype = ctypes.c_int
-user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-user32.GetWindowTextW.restype = ctypes.c_int
-user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-user32.GetWindowThreadProcessId.restype = wintypes.DWORD
-
-_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-_kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-_kernel32.OpenProcess.restype = wintypes.HANDLE
-_kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
-_kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
-_kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-_kernel32.CloseHandle.restype = wintypes.BOOL
-
-PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-
-
-def clean_window_title(title: str, limit: int = MAX_TITLE_CHARS) -> str:
-    """折叠标题里的换行/制表/连续空白，过长则截断并加省略号（纯函数）。"""
-    text = " ".join(str(title or "").split())
-    if limit and len(text) > limit:
-        text = text[: max(limit - 1, 0)].rstrip() + "…"
-    return text
-
-
-def app_display_name(path: str) -> str:
-    """进程可执行文件路径 -> 展示名：去掉目录与 .exe 后缀（保留原大小写）。"""
-    name = os.path.basename(str(path or "").strip().strip('"'))
-    if name.lower().endswith(".exe"):
-        name = name[:-4]
-    return name
-
-
-def _process_name_for_window(hwnd) -> str:
-    """前台窗口所属进程名（如 notepad / WeChat）。受保护进程读不到时返回空串。"""
-    pid = wintypes.DWORD(0)
-    try:
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-    except Exception:
-        return ""
-    if not pid.value:
-        return ""
-    handle = _kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
-    if not handle:
-        return ""
-    try:
-        size = wintypes.DWORD(1024)
-        buf = ctypes.create_unicode_buffer(size.value)
-        if _kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
-            return app_display_name(buf.value)
-    except Exception:
-        pass
-    finally:
-        _kernel32.CloseHandle(handle)
-    return ""
-
-
-def get_foreground_info() -> dict:
-    """读当前前台窗口：{"title": 窗口标题, "app": 进程展示名}。
-
-    平板据此显示「现在打字会进哪个窗口」。读取失败（锁屏、桌面、受保护进程、
-    无权限等）返回空串而不抛异常，绝不影响键盘注入主流程。标题只用于展示，
-    已折叠空白并截断到 MAX_TITLE_CHARS 个字符。
-    """
-    try:
-        hwnd = user32.GetForegroundWindow()
-        if not hwnd:
-            return {"title": "", "app": ""}
-        length = int(user32.GetWindowTextLengthW(hwnd))
-        title = ""
-        if length > 0:
-            n = min(length, 4096) + 2
-            buf = ctypes.create_unicode_buffer(n)
-            user32.GetWindowTextW(hwnd, buf, n)
-            title = clean_window_title(buf.value)
-        return {"title": title, "app": _process_name_for_window(hwnd)}
-    except Exception:
-        return {"title": "", "app": ""}
 
 
 def get_cursor_pos():

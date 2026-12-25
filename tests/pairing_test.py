@@ -78,10 +78,6 @@ async def main():
     check("WS 首条非 auth → auth_failed", m.get("type") == "auth_failed", str(m))
     m = await ws_first({"type": "auth", "token": token})
     check("WS 正确 token → welcome", m.get("type") == "welcome" and "elevated" in m, str(m))
-    win = m.get("window")
-    check("welcome 带当前前台窗口 {title, app} 字符串",
-          isinstance(win, dict) and isinstance(win.get("title"), str) and isinstance(win.get("app"), str), str(win))
-    check("welcome 带 caps 布尔（Caps 指示灯校准）", isinstance(m.get("caps"), bool), str(m.get("caps")))
 
     # 配对码速率限制（单元级，用独立临时文件，不污染线上状态）
     tmp = os.path.join(tempfile.gettempdir(), "airk-pair-test-%d.json" % os.getpid())

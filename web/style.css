@@ -33,20 +33,6 @@ body {
 #connect-btn:active { background: #1e4680; }
 #hint { color: #6b7280; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 当前窗口条：告诉平板「现在打字会进电脑哪个窗口」——程序名 + 窗口标题（过长省略） */
-#window-bar {
-  flex: 0 0 auto; display: flex; align-items: center; gap: 8px; min-width: 0;
-  height: 28px; padding: 0 10px; background: #1a1d23; border: 1px solid #262a33;
-  border-radius: 8px; font-size: 13px; color: #9aa0aa; white-space: nowrap;
-}
-.win-label { flex: 0 0 auto; color: #7c8494; font-size: 12px; }
-#win-app {
-  flex: 0 1 auto; max-width: 30%; overflow: hidden; text-overflow: ellipsis;
-  padding: 1px 8px; border-radius: 6px; background: #243a5c; color: #bcd6ff; font-weight: 600;
-}
-#win-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #dfe3ea; }
-#win-title.empty { color: #6b7280; }
-
 /* 回显区（约 15%，阶段一为只读显示条，阶段三升级为可编辑输入框） */
 #echo {
   flex: 0 0 15%;

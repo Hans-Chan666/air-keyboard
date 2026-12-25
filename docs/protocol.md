@@ -2,7 +2,7 @@
 
 传输层：WebSocket over TCP，明文 JSON（局域网内可接受）。
 默认端口 8765。页面 http://<电脑IP>:8765/，WebSocket ws://<电脑IP>:8765/ws。
-心跳：客户端每 5 秒发应用层 ping，服务端回 pong（带原 t 时间戳 + 电脑真实 Caps 状态）；服务端另每 5 秒发 WS 层 Ping。前台窗口约每 0.8 秒检查一次，变化时推 `window`。
+心跳：客户端每 5 秒发应用层 ping，服务端回 pong（带原 t 时间戳）；服务端另每 5 秒发 WS 层 Ping。
 
 ## 配对与鉴权（2026-12-24 加入）
 
@@ -57,11 +57,9 @@
 ## 服务端 -> 客户端
 
 ### welcome
-{ "type": "welcome", "version": 1, "phase": 1, "elevated": true|false, "caps": true|false, "window": { "title": "<前台窗口标题>", "app": "<进程展示名>" } }
+{ "type": "welcome", "version": 1, "phase": 1, "elevated": true|false }
 
 - 鉴权通过后发送；elevated 表示服务是否以管理员权限运行。
-- caps：电脑当前 Caps Lock 是否开启（`GetKeyState(VK_CAPITAL)` 的 toggle 位），网页端据此校准 Caps 键指示灯。
-- window：发送 welcome 时的前台窗口信息，见下方 `window` 消息；读不到时 title/app 为空串。
 
 ### auth_failed
 { "type": "auth_failed" }
@@ -69,21 +67,11 @@
 - 鉴权未通过（首条非 auth、token 不对、超时）；发送后服务端关闭连接。
 
 ### pong
-{ "type": "pong", "t": <ping 原时间戳>, "caps": true|false }
-
-- caps 为电脑当前 Caps Lock 状态，每次心跳校准一次平板上的指示灯。
-
-### window（服务端主动推送）
-{ "type": "window", "title": "无标题 - 记事本", "app": "notepad" }
-
-- 服务端约每 0.8 秒读取一次电脑当前前台窗口，只有 title 或 app 变化时才推送（不会刷屏）。网页端欢迎消息里已带一份初始值，之后由本消息更新。
-- title：前台窗口标题，空白（换行/制表/连续空格）折叠为单个空格，最长 120 字符，超长截断并以 `…` 结尾。
-- app：前台窗口所属进程的可执行文件名（去掉目录与 `.exe`，保留原大小写，如 `notepad`、`WeChat`、`chrome`）。
-- 锁屏、桌面、受保护进程等读不到时 title/app 为空串；网页端显示「未获取到前台窗口」，不影响按键注入。标题可能包含文档名等内容，仅在已鉴权的 WebSocket 内发送。
+{ "type": "pong", "t": <ping 原时间戳> }
 
 ## 备注
 
 - 已有配对码 + token 鉴权（见上）；静态页面本身公开可访问（不含机密），但没有 token 无法建立可用的 WebSocket 会话。
 - 未知消息类型与非法 JSON 一律忽略。
 - 鼠标消息（mouse_move/mouse_click/mouse_scroll）服务端保留支持；网页端触控板已按用户要求移除（用户用物理鼠标），网页端不再发送这三类消息。
-- 注入目标为电脑当前焦点窗口，与物理键盘行为一致；平板上的「当前窗口」条由 welcome.window 与 window 推送驱动。
+- 注入目标为电脑当前焦点窗口，与物理键盘行为一致；窗口标题回传见阶段二。
