@@ -16,6 +16,7 @@ const latencyEl = document.getElementById("latency");
 const hostInput = document.getElementById("host-input");
 const connectBtn = document.getElementById("connect-btn");
 const keyboardEl = document.getElementById("keyboard");
+const touchpadEl = document.getElementById("touchpad");
 const composeInput = document.getElementById("compose-input");
 const composeSend = document.getElementById("compose-send");
 const pairOverlay = document.getElementById("pair-overlay");
@@ -333,9 +334,6 @@ function buildKeyboard() {
   navrow.id = "navrow";
   navrow.className = "krow";
   for (const k of NAV_KEYS) navrow.appendChild(makeKeyEl(k));
-  const navSpacer = document.createElement("div");
-  navSpacer.style.flexGrow = "5";
-  navrow.appendChild(navSpacer);
   keyboardEl.appendChild(navrow);
 
   const frow = document.createElement("div");
@@ -345,9 +343,6 @@ function buildKeyboard() {
     const cls = i === 5 || i === 9 ? "mod fgroup" : "mod";
     frow.appendChild(makeKeyEl(key("F" + i, "F" + i, null, null, cls)));
   }
-  const fSpacer = document.createElement("div");
-  fSpacer.style.flexGrow = "2";
-  frow.appendChild(fSpacer);
   keyboardEl.appendChild(frow);
 
   for (const row of ROWS) {
@@ -472,6 +467,78 @@ function onKeyPointerUp(e, k) {
 }
 
 
+// ---------- 触控板（位于键盘下方）：单指滑动移动光标、单指轻点左键、双指轻点右键、双指滑动滚动 ----------
+const PAD_TAP_MS = 350;        // 按下到抬起短于此值且位移很小才算轻点
+const PAD_TAP_SLOP = 6;        // 累计位移超过此值视为滑动，不再当轻点
+const PAD_SCROLL_STEP = 40;    // 双指滑动累计 40px 发一格滚轮
+const padPointers = new Map();
+let padScrollAccum = 0;
+let padTap = null;
+
+function padReset() {
+  padPointers.clear();
+  padScrollAccum = 0;
+  padTap = null;
+  if (touchpadEl) touchpadEl.classList.remove("pad-touch");
+}
+
+if (touchpadEl) {
+  touchpadEl.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    try { touchpadEl.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    touchpadEl.classList.add("pad-touch");
+    if (padPointers.size === 0) {
+      padTap = { count: 1, start: performance.now(), moved: false };
+    } else if (padPointers.size === 1 && padTap) {
+      padTap.count = 2; // 两指落下再一起抬起 = 右键
+    }
+    padPointers.set(e.pointerId, {
+      startX: e.clientX, startY: e.clientY,
+      lastX: e.clientX, lastY: e.clientY,
+    });
+  });
+
+  touchpadEl.addEventListener("pointermove", (e) => {
+    const p = padPointers.get(e.pointerId);
+    if (!p) return;
+    e.preventDefault();
+    const dx = e.clientX - p.lastX;
+    const dy = e.clientY - p.lastY;
+    p.lastX = e.clientX;
+    p.lastY = e.clientY;
+    if (Math.abs(e.clientX - p.startX) > PAD_TAP_SLOP || Math.abs(e.clientY - p.startY) > PAD_TAP_SLOP) {
+      if (padTap) padTap.moved = true;
+    }
+    if (padPointers.size === 1) {
+      // 单指：发送相对位移（CSS 像素；服务端按系统 DPI 换算成物理像素）
+      if (dx !== 0 || dy !== 0) send({ type: "mouse_move", dx: Math.round(dx), dy: Math.round(dy) });
+    } else if (padPointers.size === 2) {
+      // 双指：只取竖直方向累计滚动；向上滑为负（内容向下滚，同旧版与常见触控板）
+      padScrollAccum += dy;
+      if (Math.abs(padScrollAccum) >= PAD_SCROLL_STEP) {
+        const steps = Math.trunc(padScrollAccum / PAD_SCROLL_STEP);
+        padScrollAccum -= steps * PAD_SCROLL_STEP;
+        if (steps !== 0) send({ type: "mouse_scroll", delta: steps });
+      }
+    }
+  });
+
+  function padEnd(e, cancelled) {
+    if (!padPointers.has(e.pointerId)) return;
+    padPointers.delete(e.pointerId);
+    if (cancelled && padTap) padTap.moved = true; // 被系统手势取消不算轻点
+    // 还有手指按着：等全部抬起再统一判定（多指手势的 count 取手势期间最大值）
+    if (padPointers.size > 0) return;
+    if (padTap && !padTap.moved && performance.now() - padTap.start < PAD_TAP_MS) {
+      send({ type: "mouse_click", button: padTap.count >= 2 ? "right" : "left" });
+    }
+    padReset();
+  }
+  touchpadEl.addEventListener("pointerup", (e) => padEnd(e, false));
+  touchpadEl.addEventListener("pointercancel", (e) => padEnd(e, true));
+  touchpadEl.addEventListener("contextmenu", (e) => e.preventDefault());
+}
+
 // ---------- 启动 ----------
 buildKeyboard();
 
@@ -481,5 +548,4 @@ buildKeyboard();
   hostInput.value = saved || location.hostname || "";
   if (hostInput.value) connect();
 })();
-
 

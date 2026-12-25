@@ -41,15 +41,17 @@
 ### mouse_move
 { "type": "mouse_move", "dx": <int>, "dy": <int> }
 
-- 相对移动，CSS 像素；服务端按 dpi/96 换算物理像素后 SendInput。
+- 相对移动，CSS 像素；服务端按 dpi/96 换算物理像素后 SendInput。网页端触控板单指滑动时发送相邻 pointermove 的坐标差（四舍五入取整）。
 
 ### mouse_click
 { "type": "mouse_click", "button": "left" | "right" | "middle" }
 
+- 网页端触控板：单指轻点 → left；双指轻点 → right（两指都抬起才判定，不先发左键）；不发送 middle。
+
 ### mouse_scroll
 { "type": "mouse_scroll", "delta": <int> }
 
-- delta > 0 向上滚动（滚轮远离用户方向），1 = 一格（WHEEL_DELTA=120）。
+- delta > 0 向上滚动（滚轮远离用户方向），1 = 一格（WHEEL_DELTA=120）。网页端触控板双指上滑发送负值（内容向下滚），约每累计 40 CSS px 发一格。
 
 ### ping
 { "type": "ping", "t": <客户端时间戳 ms> }
@@ -73,5 +75,5 @@
 
 - 已有配对码 + token 鉴权（见上）；静态页面本身公开可访问（不含机密），但没有 token 无法建立可用的 WebSocket 会话。
 - 未知消息类型与非法 JSON 一律忽略。
-- 鼠标消息（mouse_move/mouse_click/mouse_scroll）服务端保留支持；网页端触控板已按用户要求移除（用户用物理鼠标），网页端不再发送这三类消息。
-- 注入目标为电脑当前焦点窗口，与物理键盘行为一致；窗口标题回传见阶段二。
+- 鼠标消息（mouse_move/mouse_click/mouse_scroll）由网页端键盘下方的触控板发送（2026-12-26 重新加回）。
+- 注入目标为电脑当前焦点窗口，与物理键盘行为一致。

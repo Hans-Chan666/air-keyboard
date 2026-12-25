@@ -1,5 +1,5 @@
 // air-keyboard 网页端烟测：在 Node 的 DOM 桩环境里运行 web/app.js，
-// 验证键盘构建、按键事件到 WebSocket 消息的映射、敲击反馈与 Caps 灯、整段直传、配对、心跳与自动重连。
+// 验证键盘构建与比例、按键事件到 WebSocket 消息的映射、敲击反馈与 Caps 灯、触控板手势、整段直传、配对、心跳与自动重连。
 // 运行：node tests/web_smoke_test.mjs
 import vm from "node:vm";
 import fs from "node:fs";
@@ -54,7 +54,7 @@ class El {
 }
 const allEls = [];
 const byId = {};
-for (const id of ["conn-state", "latency", "host-input", "connect-btn", "keyboard", "ime-btn", "compose-input", "compose-send", "pair-overlay", "pair-code", "pair-btn", "pair-msg"]) {
+for (const id of ["conn-state", "latency", "host-input", "connect-btn", "keyboard", "touchpad", "ime-btn", "compose-input", "compose-send", "pair-overlay", "pair-code", "pair-btn", "pair-msg"]) {
   const el = new El("div");
   el.id = id;
   byId[id] = el;
@@ -120,9 +120,18 @@ check("键盘区构建（导航行 + F 行 + 5 行）", keyboard.children.length
 check("F1-F12 折叠行存在", !!documentStub.getElementById("frow"));
 check("按键元素 >= 60 个", allEls.filter((e) => e.dataset && e.dataset.code).length >= 60);
 check("全局 contextmenu/selectstart 屏蔽已登记", !!(documentStub._listeners.contextmenu && documentStub._listeners.selectstart));
-check("旧只读回显条已从页面/样式/脚本中移除（把纵向空间还给键盘）",
+check("旧只读回显条已从页面/样式/脚本中移除",
   !htmlCode.includes("id=\"echo\"") && !htmlCode.includes("echo-caret") && !cssCode.includes("#echo") && !cssCode.includes("@keyframes blink") && !code.includes("echoBuffer") && !code.includes("renderEcho"));
 check("可编辑输入区仍然保留（整段直传入口未受影响）", htmlCode.includes("id=\"compose-input\"") && code.includes("function sendCompose("));
+const navRowBuilt = keyboard.children[0];
+const fRowBuilt = documentStub.getElementById("frow");
+check("顶部导航行铺满：10 个导航键、无占位空白", navRowBuilt.children.length === 10 && navRowBuilt.children.every((c) => c.dataset && c.dataset.code), "实际 " + navRowBuilt.children.length);
+check("F 行铺满：Esc + F1-F12 共 13 键、无占位空白", fRowBuilt.children.length === 13 && fRowBuilt.children.every((c) => c.dataset && c.dataset.code), "实际 " + fRowBuilt.children.length);
+check("键帽行高按宽度约束（行宽:行高 = 20:1，不再把键拉得比宽还高）",
+  cssCode.includes("aspect-ratio: 20 / 1") && !/#keyboard \{ flex: 1 1 auto/.test(cssCode) && !/\.krow \{ flex: 1;/.test(cssCode));
+check("键帽字号放大一档（字母/数字 18px、修饰键 14px）",
+  /\.key \{[^}]*font-size: 18px/s.test(cssCode) && /\.key\.mod \{[^}]*font-size: 14px/s.test(cssCode));
+check("键盘下方恢复触控板与手势提示", htmlCode.includes("id=\"touchpad\"") && htmlCode.includes("单指滑动移动光标") && !!byId["touchpad"]);
 // ANSI 结构断言（对齐用户物理键盘排版）
 const krows = keyboard.children.slice(2);
 check("ANSI：数字行尾 Backspace", krows[0].children[krows[0].children.length - 1].dataset.code === "Backspace");
@@ -313,6 +322,52 @@ check("welcome 的 caps 校准灯灭", !capsEl.classList.contains("caps-on"));
 ptr(capsEl, "pointerdown");
 check("再次点 Caps 本地先行翻转亮", capsEl.classList.contains("caps-on"));
 ptr(capsEl, "pointerup");
+
+// ---------- 16. 触控板回归：单指移动/轻点、双指右键/滚动、取消不误触 ----------
+const tp = byId["touchpad"];
+const countClicks = () => ws3.sent.filter((m) => m.type === "mouse_click").length;
+// 单指拖动：发相对位移，结束后不算轻点
+const clicksBeforeDrag = countClicks();
+ptr(tp, "pointerdown", { clientX: 100, clientY: 100 });
+check("触控板按下进入触摸态（边框高亮）", tp.classList.contains("pad-touch"));
+ptr(tp, "pointermove", { clientX: 110, clientY: 105 });
+check("单指拖动发 mouse_move(10, 5)", sameMsg(lastSent(), { type: "mouse_move", dx: 10, dy: 5 }), JSON.stringify(lastSent()));
+ptr(tp, "pointermove", { clientX: 120, clientY: 100 });
+check("继续拖动发增量位移(10, -5)", sameMsg(lastSent(), { type: "mouse_move", dx: 10, dy: -5 }), JSON.stringify(lastSent()));
+ptr(tp, "pointerup", { clientX: 120, clientY: 100 });
+check("拖动结束不触发点击且退出触摸态", countClicks() === clicksBeforeDrag && !tp.classList.contains("pad-touch"));
+// 单指轻点 -> 左键
+const clicksBeforeTap = countClicks();
+ptr(tp, "pointerdown", { clientX: 200, clientY: 200 });
+ptr(tp, "pointerup", { clientX: 200, clientY: 200 });
+check("单指轻点 -> 左键（只发一次）", countClicks() === clicksBeforeTap + 1 && sameMsg(lastSent(), { type: "mouse_click", button: "left" }), JSON.stringify(lastSent()));
+// 双指轻点 -> 右键（等两指都抬起才判定，不会先发左键）
+const clicksBeforeRight = countClicks();
+ptr(tp, "pointerdown", { pointerId: 11, clientX: 300, clientY: 300 });
+ptr(tp, "pointerdown", { pointerId: 12, clientX: 350, clientY: 300 });
+ptr(tp, "pointerup", { pointerId: 11, clientX: 300, clientY: 300 });
+check("双指只抬起一指时还不触发点击", countClicks() === clicksBeforeRight);
+ptr(tp, "pointerup", { pointerId: 12, clientX: 350, clientY: 300 });
+check("双指轻点 -> 右键（只发一次，无左键误触）", countClicks() === clicksBeforeRight + 1 && sameMsg(lastSent(), { type: "mouse_click", button: "right" }), JSON.stringify(lastSent()));
+// 双指滑动滚动：每 40px 一格，向上滑为负
+ptr(tp, "pointerdown", { pointerId: 21, clientX: 400, clientY: 400 });
+ptr(tp, "pointerdown", { pointerId: 22, clientX: 450, clientY: 400 });
+const sentBeforeScroll = ws3.sent.length;
+ptr(tp, "pointermove", { pointerId: 21, clientX: 400, clientY: 380 });
+check("双指小幅滑动（累计 20px 未到阈值）不滚动", ws3.sent.length === sentBeforeScroll);
+ptr(tp, "pointermove", { pointerId: 21, clientX: 400, clientY: 355 });
+check("双指上滑累计 45px -> 滚动 delta 为 -1", sameMsg(lastSent(), { type: "mouse_scroll", delta: -1 }), JSON.stringify(lastSent()));
+ptr(tp, "pointerup", { pointerId: 21, clientX: 400, clientY: 355 });
+ptr(tp, "pointerup", { pointerId: 22, clientX: 450, clientY: 400 });
+check("双指滚动结束不触发点击并退出触摸态", ws3.sent.length === sentBeforeScroll + 1 && !tp.classList.contains("pad-touch"));
+ptr(tp, "pointerdown", { pointerId: 31, clientX: 500, clientY: 500 });
+ptr(tp, "pointerup", { pointerId: 31, clientX: 500, clientY: 500 });
+check("滚动结束后手势状态重置：再轻点恢复左键", sameMsg(lastSent(), { type: "mouse_click", button: "left" }), JSON.stringify(lastSent()));
+// pointercancel 不应误触点击
+ptr(tp, "pointerdown", { pointerId: 41, clientX: 600, clientY: 600 });
+const sentBeforeCancel = ws3.sent.length;
+ptr(tp, "pointercancel", { pointerId: 41, clientX: 600, clientY: 600 });
+check("pointercancel 取消轻点、不发点击并退出触摸态", ws3.sent.length === sentBeforeCancel && !tp.classList.contains("pad-touch"));
 
 console.log("RESULT: " + passed + "/" + (passed + failed) + " passed");
 process.exit(failed === 0 ? 0 : 1);
