@@ -154,7 +154,7 @@ async def handle_ws_message(conn: wsproto.WSConnection, state: KeyState, raw: st
         return
     mtype = msg.get("type")
     if mtype == "ping":
-        await conn.send_text(json.dumps({"type": "pong", "t": msg.get("t")}))
+        await conn.send_text(json.dumps({"type": "pong", "t": msg.get("t"), "caps": inject.caps_lock_on()}))
     elif mtype == "key_down":
         await asyncio.to_thread(state.key_down, msg)
     elif mtype == "key_up":
@@ -238,7 +238,7 @@ async def handle_connection(reader, writer):
             conn.close()
             log(f"ws auth failed: {peer}")
             return
-        await conn.send_text(json.dumps({"type": "welcome", "version": 1, "phase": 1, "elevated": inject.is_elevated()}))
+        await conn.send_text(json.dumps({"type": "welcome", "version": 1, "phase": 1, "elevated": inject.is_elevated(), "caps": inject.caps_lock_on()}))
         log(f"client connected: {peer}")
         heartbeat = asyncio.create_task(_heartbeat(conn))
         try:

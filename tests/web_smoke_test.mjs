@@ -264,6 +264,61 @@ check("新连接用新 token 发 auth", sameMsg(lastSent(), { type: "auth", toke
 ws3.onmessage({ data: JSON.stringify({ type: "welcome", version: 1, phase: 1 }) });
 check("新 token 连接后恢复已连接", byId["conn-state"].textContent === "已连接");
 
+// ---------- 14. 敲击反馈：所有键按下高亮、抬起熄灭 ----------
+const qEl = findKey("KeyQ");
+ptr(qEl, "pointerdown");
+check("字母键按下点亮 active", qEl.classList.contains("active"));
+ptr(qEl, "pointerup");
+check("字母键抬起熄灭 active", !qEl.classList.contains("active"));
+const d5 = findKey("Digit5");
+ptr(d5, "pointerdown");
+check("数字键按下点亮 active", d5.classList.contains("active"));
+ptr(d5, "pointerup");
+check("数字键抬起熄灭 active", !d5.classList.contains("active"));
+const sp = findKey("Space");
+ptr(sp, "pointerdown");
+check("空格按下点亮 active", sp.classList.contains("active"));
+ptr(sp, "pointerup");
+check("空格抬起熄灭 active", !sp.classList.contains("active"));
+const sh = findKey("ShiftLeft");
+ptr(sh, "pointerdown");
+check("修饰键按下仍点亮 active", sh.classList.contains("active"));
+ptr(sh, "pointerup");
+check("修饰键抬起熄灭 active", !sh.classList.contains("active"));
+// 长按期间高亮保持，松手熄灭
+const wEl = findKey("KeyW");
+ptr(wEl, "pointerdown");
+const wDelayIdx = timers.timeouts.length - 1;
+check("字母键长按等待期间保持高亮", wEl.classList.contains("active") && timers.timeouts[wDelayIdx] && timers.timeouts[wDelayIdx].ms === 500);
+timers.timeouts[wDelayIdx].fn();
+const wIntIdx = timers.intervals.length - 1;
+timers.intervals[wIntIdx].fn();
+check("长按重复期间仍保持高亮", wEl.classList.contains("active"));
+ptr(wEl, "pointerup");
+check("字母键抬起熄灭高亮并停止重复", !wEl.classList.contains("active") && timers.intervals.length === wIntIdx);
+// pointercancel 也要清除高亮（防止卡住）
+const eEl = findKey("KeyE");
+ptr(eEl, "pointerdown");
+ptr(eEl, "pointercancel");
+check("pointercancel 清除高亮", !eEl.classList.contains("active"));
+
+// ---------- 15. Caps Lock 指示灯与状态同步 ----------
+const capsEl = findKey("CapsLock");
+check("Caps 初始灯灭", !capsEl.classList.contains("caps-on"));
+ptr(capsEl, "pointerdown");
+check("Caps 按下点亮指示灯并高亮", capsEl.classList.contains("caps-on") && capsEl.classList.contains("active"));
+ptr(capsEl, "pointerup");
+check("Caps 抬起灯保持亮、高亮熄灭", capsEl.classList.contains("caps-on") && !capsEl.classList.contains("active"));
+ws3.onmessage({ data: JSON.stringify({ type: "pong", t: performanceStub.now() - 10, caps: false }) });
+check("pong 的 caps:false 校准灯灭", !capsEl.classList.contains("caps-on"));
+ws3.onmessage({ data: JSON.stringify({ type: "pong", t: performanceStub.now() - 10, caps: true }) });
+check("pong 的 caps:true 校准灯亮", capsEl.classList.contains("caps-on"));
+ws3.onmessage({ data: JSON.stringify({ type: "welcome", version: 1, phase: 1, caps: false }) });
+check("welcome 的 caps 校准灯灭", !capsEl.classList.contains("caps-on"));
+ptr(capsEl, "pointerdown");
+check("再次点 Caps 本地先行翻转亮", capsEl.classList.contains("caps-on"));
+ptr(capsEl, "pointerup");
+
 console.log("RESULT: " + passed + "/" + (passed + failed) + " passed");
 process.exit(failed === 0 ? 0 : 1);
 

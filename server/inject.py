@@ -217,6 +217,11 @@ def mouse_scroll(delta: int):
     _send([inp])
 
 
+def caps_lock_on() -> bool:
+    """Caps Lock 当前是否开启（GetKeyState 的 toggle 位；VK_CAPITAL = 0x14）。"""
+    return bool(user32.GetKeyState(0x14) & 1)
+
+
 def get_cursor_pos():
     p = (ctypes.c_long * 2)()
     user32.GetCursorPos(p)

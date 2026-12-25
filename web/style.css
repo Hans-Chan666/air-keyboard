@@ -67,17 +67,29 @@ body {
 .key {
   flex: 1;
   display: flex; align-items: center; justify-content: center;
+  position: relative;
   background: #262a33; border: 1px solid #343945; border-radius: 8px;
   color: #e8eaed; font-size: 16px; font-weight: 500;
   touch-action: none;
+  transition: background-color 60ms linear, border-color 60ms linear, transform 60ms ease, box-shadow 60ms ease;
 }
-.key:active, .key.active { background: #3b4150; border-color: #5a6274; }
+/* 按下反馈：所有键（字母/数字/空格/修饰键）按下时都由 JS 加 active */
+.key:active, .key.active { background: #3b4150; border-color: #5a6274; transform: translateY(1px) scale(0.97); box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35); }
 .key.mod { background: #20242c; color: #aab2c0; font-size: 13px; }
 .key.mod.active { background: #2d5fa8; color: white; border-color: #2d5fa8; }
 .key.wide { flex-grow: 1.6; }
 .key.wider { flex-grow: 2.2; }
 .key.space { flex-grow: 5; }
 .key.fgroup { margin-left: 12px; }
+/* Caps Lock 指示灯：Caps 键右上角小圆点，亮绿 = 大写开启（状态来自电脑实际 Caps 状态） */
+.key[data-code="CapsLock"]::after {
+  content: ""; position: absolute; top: 5px; right: 7px;
+  width: 7px; height: 7px; border-radius: 50%;
+  background: #363c48; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+.key[data-code="CapsLock"].caps-on { color: #eafff2; }
+.key[data-code="CapsLock"].caps-on::after { background: #3ddc84; box-shadow: 0 0 6px rgba(61, 220, 132, 0.9), 0 0 2px #3ddc84; }
 .hidden { display: none; }
 
 #ime-btn {

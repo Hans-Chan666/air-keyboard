@@ -82,10 +82,12 @@ function connect() {
       const m = JSON.parse(ev.data);
       if (m.type === "pong" && typeof m.t === "number") {
         latencyEl.textContent = Math.round(performance.now() - m.t) + " ms";
+        if (typeof m.caps === "boolean") setCaps(m.caps);
       } else if (m.type === "welcome") {
         connected = true;
         reconnectDelay = 1000;
         setConn("ok", "已连接");
+        if (typeof m.caps === "boolean") setCaps(m.caps);
         startHeartbeat();
       } else if (m.type === "auth_failed") {
         onAuthFailed();
@@ -365,6 +367,13 @@ function toggleFRow() {
   if (navrow) navrow.classList.toggle("hidden");
 }
 
+// Caps Lock 指示灯：给 Caps 键加/去 caps-on 类（CSS 画右上角小灯）
+function setCaps(on) {
+  capsOn = !!on;
+  const el = keyEls.get("CapsLock");
+  if (el) el.classList.toggle("caps-on", capsOn);
+}
+
 // ---------- 按键事件 ----------
 const MOD_CODES = {
   ShiftLeft: "shift", ShiftRight: "shift",
@@ -389,6 +398,8 @@ function charOf(k) {
 
 // 中文开关：开 = 字符键发原始键码（电脑输入法出候选，候选窗在电脑端）；关 = Unicode 直注绕过输入法
 let imeMode = false;
+// Caps Lock 指示灯状态（以服务端 welcome/pong 下发的电脑真实状态为准；点按 Caps 时本地先翻转）
+let capsOn = false;
 
 // 长按重复：退格/删除/方向/编辑键按住后先延迟再连续发完整按下-抬起对
 const REPEAT_CODES = new Set([
@@ -434,14 +445,16 @@ function stopRepeat(k) {
 function onKeyPointerDown(e, k) {
   e.preventDefault();
   try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  // 所有实体键按下都亮起 active（字母/数字/空格等以前没有反馈）；松手或 pointercancel 时移除
+  e.currentTarget.classList.add("active");
   if (k.code === "FTOGGLE") { toggleFRow(); return; }
   const modName = MOD_CODES[k.code];
   if (modName) {
     modState[modName] = true;
-    e.currentTarget.classList.add("active");
     sendKey(k.code, "key_down");
     return;
   }
+  if (k.code === "CapsLock") setCaps(!capsOn); // 电脑真实状态随后由 pong 校准
   const ch = charOf(k);
   const msg = { type: "key_down", code: k.code };
   // 电脑输入法开或非字符键：不带 char，服务端走 VK 路径
@@ -459,13 +472,13 @@ function onKeyPointerDown(e, k) {
 
 function onKeyPointerUp(e, k) {
   e.preventDefault();
-  if (k.code === "FTOGGLE") return;
   stopRepeat(k);
+  const el = keyEls.get(k.code) || e.currentTarget;
+  if (el && el.classList) el.classList.remove("active");
+  if (k.code === "FTOGGLE") return;
   const modName = MOD_CODES[k.code];
   if (modName) {
     modState[modName] = false;
-    const el = keyEls.get(k.code);
-    if (el) el.classList.remove("active");
     sendKey(k.code, "key_up");
     return;
   }
