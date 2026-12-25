@@ -52,7 +52,7 @@ class El {
 }
 const allEls = [];
 const byId = {};
-for (const id of ["conn-state", "latency", "host-input", "connect-btn", "echo-text", "keyboard", "ime-btn", "compose-input", "compose-send", "pair-overlay", "pair-code", "pair-btn", "pair-msg"]) {
+for (const id of ["conn-state", "latency", "host-input", "connect-btn", "echo-text", "keyboard", "ime-btn", "compose-input", "compose-send", "pair-overlay", "pair-code", "pair-btn", "pair-msg", "win-app", "win-title"]) {
   const el = new El("div");
   el.id = id;
   byId[id] = el;
@@ -264,6 +264,27 @@ check("新连接用新 token 发 auth", sameMsg(lastSent(), { type: "auth", toke
 ws3.onmessage({ data: JSON.stringify({ type: "welcome", version: 1, phase: 1 }) });
 check("新 token 连接后恢复已连接", byId["conn-state"].textContent === "已连接");
 
+// ---------- 13.5 前台窗口标题回传显示 ----------
+const winAppEl = byId["win-app"];
+const winTitleEl = byId["win-title"];
+check("旧服务 welcome 没有 window 字段时提示重启服务", winTitleEl.textContent.indexOf("重启电脑端服务") >= 0 && winTitleEl.classList.contains("empty"), winTitleEl.textContent);
+ws3.onmessage({ data: JSON.stringify({ type: "welcome", version: 1, phase: 1, caps: false, window: { title: "无标题 - 记事本", app: "notepad" } }) });
+check("welcome.window 显示程序名（去掉 hidden）", winAppEl.textContent === "notepad" && !winAppEl.classList.contains("hidden"), winAppEl.textContent);
+check("welcome.window 显示窗口标题（去掉 empty）", winTitleEl.textContent === "无标题 - 记事本" && !winTitleEl.classList.contains("empty"), winTitleEl.textContent);
+ws3.onmessage({ data: JSON.stringify({ type: "window", title: "项目计划 - 记事本", app: "notepad" }) });
+check("window 消息更新标题", winTitleEl.textContent === "项目计划 - 记事本", winTitleEl.textContent);
+ws3.onmessage({ data: JSON.stringify({ type: "window", title: "", app: "WeChat" }) });
+check("有程序名但无标题时显示（无标题窗口）", winAppEl.textContent === "WeChat" && !winAppEl.classList.contains("hidden") && winTitleEl.textContent === "（无标题窗口）" && winTitleEl.classList.contains("empty"), winAppEl.textContent + " / " + winTitleEl.textContent);
+ws3.onmessage({ data: JSON.stringify({ type: "window", title: "", app: "" }) });
+check("窗口信息全空时显示未获取到前台窗口并隐藏程序名", winTitleEl.textContent === "未获取到前台窗口" && winTitleEl.classList.contains("empty") && winAppEl.classList.contains("hidden") && winAppEl.textContent === "", winTitleEl.textContent);
+const rawTitle = "<img src=x onerror=alert(1)> - 记事本";
+ws3.onmessage({ data: JSON.stringify({ type: "window", title: rawTitle, app: "notepad" }) });
+check("窗口标题按纯文本显示（不解析 HTML）", winTitleEl.textContent === rawTitle && winAppEl.textContent === "notepad" && winTitleEl.innerHTML === undefined, winTitleEl.textContent);
+ws3.onmessage({ data: JSON.stringify({ type: "window", title: "新标题", app: "chrome" }) });
+check("window 消息同时更新程序名", winAppEl.textContent === "chrome" && winTitleEl.textContent === "新标题", winAppEl.textContent + " / " + winTitleEl.textContent);
+ws3.onmessage({ data: JSON.stringify({ type: "window", title: 123, app: null }) });
+check("window 字段类型异常按空值处理且不抛错", winTitleEl.textContent === "未获取到前台窗口" && winAppEl.classList.contains("hidden"), winTitleEl.textContent);
+
 // ---------- 14. 敲击反馈：所有键按下高亮、抬起熄灭 ----------
 const qEl = findKey("KeyQ");
 ptr(qEl, "pointerdown");
@@ -319,6 +340,10 @@ ptr(capsEl, "pointerdown");
 check("再次点 Caps 本地先行翻转亮", capsEl.classList.contains("caps-on"));
 ptr(capsEl, "pointerup");
 
+// ---------- 16. 断线后窗口条状态 ----------
+ws3.onmessage({ data: JSON.stringify({ type: "window", title: "恢复显示的标题", app: "notepad" }) });
+ws3.close();
+check("断线后当前窗口条显示未连接并隐藏程序名", winTitleEl.textContent === "未连接" && winTitleEl.classList.contains("empty") && winAppEl.classList.contains("hidden"), winTitleEl.textContent);
+
 console.log("RESULT: " + passed + "/" + (passed + failed) + " passed");
 process.exit(failed === 0 ? 0 : 1);
-

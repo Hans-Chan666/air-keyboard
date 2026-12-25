@@ -17,6 +17,8 @@ const latencyEl = document.getElementById("latency");
 const hostInput = document.getElementById("host-input");
 const connectBtn = document.getElementById("connect-btn");
 const echoTextEl = document.getElementById("echo-text");
+const winAppEl = document.getElementById("win-app");
+const winTitleEl = document.getElementById("win-title");
 const keyboardEl = document.getElementById("keyboard");
 const composeInput = document.getElementById("compose-input");
 const composeSend = document.getElementById("compose-send");
@@ -44,6 +46,24 @@ function sendKey(code, type) {
 function setConn(cls, text) {
   connStateEl.className = "badge " + cls;
   connStateEl.textContent = text;
+}
+
+// ---------- 当前窗口条：显示电脑前台窗口（程序名 + 标题），由服务端 welcome/window 消息驱动 ----------
+function setWindowInfo(info) {
+  if (!winTitleEl) return;
+  // 只取字符串并用 textContent 写入：窗口标题是任意文本，绝不拼 HTML
+  const title = info && typeof info.title === "string" ? info.title : "";
+  const app = info && typeof info.app === "string" ? info.app : "";
+  if (winAppEl) {
+    winAppEl.textContent = app;
+    winAppEl.classList.toggle("hidden", !app);
+  }
+  winTitleEl.classList.toggle("empty", !title);
+  winTitleEl.textContent = title || (app ? "（无标题窗口）" : "未获取到前台窗口");
+}
+function setWindowPlaceholder(text) {
+  if (winAppEl) { winAppEl.textContent = ""; winAppEl.classList.add("hidden"); }
+  if (winTitleEl) { winTitleEl.classList.add("empty"); winTitleEl.textContent = text; }
 }
 
 function wsUrl(host) {
@@ -88,7 +108,11 @@ function connect() {
         reconnectDelay = 1000;
         setConn("ok", "已连接");
         if (typeof m.caps === "boolean") setCaps(m.caps);
+        if (m.window && typeof m.window === "object") setWindowInfo(m.window);
+        else setWindowPlaceholder("当前服务未上报窗口（重启电脑端服务后启用）");
         startHeartbeat();
+      } else if (m.type === "window") {
+        setWindowInfo(m);
       } else if (m.type === "auth_failed") {
         onAuthFailed();
       }
@@ -98,6 +122,7 @@ function connect() {
     connected = false;
     stopHeartbeat();
     latencyEl.textContent = "";
+    setWindowPlaceholder(pairNeeded ? "未配对" : "未连接");
     if (pairNeeded) return; // 未配对：不自动重连，等用户输入配对码
     setConn("err", "已断开，重试中…");
     scheduleReconnect();
@@ -510,6 +535,5 @@ buildKeyboard();
   hostInput.value = saved || location.hostname || "";
   if (hostInput.value) connect();
 })();
-
 
 

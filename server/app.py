@@ -26,6 +26,7 @@ MIME = {
 }
 
 HEARTBEAT_SECONDS = 5.0
+WINDOW_POLL_SECONDS = 0.8  # 前台窗口轮询间隔：只在标题/进程变化时推送
 
 PAIR = None  # run_server 里初始化的 pairing.Pairing 实例
 
@@ -238,9 +239,11 @@ async def handle_connection(reader, writer):
             conn.close()
             log(f"ws auth failed: {peer}")
             return
-        await conn.send_text(json.dumps({"type": "welcome", "version": 1, "phase": 1, "elevated": inject.is_elevated(), "caps": inject.caps_lock_on()}))
+        win = await asyncio.to_thread(inject.get_foreground_info)
+        await conn.send_text(json.dumps({"type": "welcome", "version": 1, "phase": 1, "elevated": inject.is_elevated(), "caps": inject.caps_lock_on(), "window": win}, ensure_ascii=False))
         log(f"client connected: {peer}")
         heartbeat = asyncio.create_task(_heartbeat(conn))
+        window_task = asyncio.create_task(_window_watch(conn, win))
         try:
             while not conn.closed:
                 raw = await conn.recv_message()
@@ -255,6 +258,7 @@ async def handle_connection(reader, writer):
             pass
         finally:
             heartbeat.cancel()
+            window_task.cancel()
             try:
                 state.reset()
             except Exception:
@@ -321,6 +325,25 @@ async def _heartbeat(conn: wsproto.WSConnection):
         while not conn.closed:
             await asyncio.sleep(HEARTBEAT_SECONDS)
             await conn.send(wsproto.OP_PING)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        pass
+
+
+async def _window_watch(conn: wsproto.WSConnection, last: dict, interval: float = WINDOW_POLL_SECONDS, get_info=None):
+    """前台窗口标题回传：轮询前台窗口，只在变化时主动推 window 消息（避免刷屏）。
+
+    interval / get_info 仅测试时注入；正常路径用 WINDOW_POLL_SECONDS 与 inject.get_foreground_info。
+    """
+    get_info = get_info or inject.get_foreground_info
+    try:
+        while not conn.closed:
+            await asyncio.sleep(interval)
+            info = await asyncio.to_thread(get_info)
+            if info != last:
+                await conn.send_text(json.dumps({"type": "window", **info}, ensure_ascii=False))
+                last = info
     except asyncio.CancelledError:
         raise
     except Exception:

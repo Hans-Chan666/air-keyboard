@@ -6,7 +6,7 @@ from .app import run_server
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="air-keyboard server", description="air-keyboard 电脑端服务（阶段一）")
+    parser = argparse.ArgumentParser(prog="air-keyboard server", description="air-keyboard 电脑端服务")
     parser.add_argument("--host", default="0.0.0.0", help="监听地址，默认 0.0.0.0（局域网可访问）")
     parser.add_argument("--port", type=int, default=8765, help="监听端口，默认 8765")
     args = parser.parse_args()
