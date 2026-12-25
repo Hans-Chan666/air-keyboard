@@ -33,16 +33,6 @@ body {
 #connect-btn:active { background: #1e4680; }
 #hint { color: #6b7280; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 回显区（约 15%，阶段一为只读显示条，阶段三升级为可编辑输入框） */
-#echo {
-  flex: 0 0 15%;
-  background: #1e2128; border: 1px solid #2c303a; border-radius: 10px;
-  padding: 8px 12px; font-size: 18px; line-height: 1.5;
-  overflow-y: auto; word-break: break-all; white-space: pre-wrap;
-}
-#echo-caret { display: inline-block; width: 2px; height: 1.1em; background: #7ce38b; vertical-align: text-bottom; animation: blink 1s step-end infinite; }
-@keyframes blink { 50% { opacity: 0; } }
-
 /* 可编辑输入区：平板自己的输入法在框内组字，点「发送」整段直传电脑 */
 #compose { flex: 0 0 10%; min-height: 46px; display: flex; gap: 8px; align-items: stretch; }
 #compose-input {

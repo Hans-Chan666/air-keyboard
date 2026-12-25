@@ -7,7 +7,6 @@ let heartbeatTimer = null;
 let reconnectTimer = null;
 let reconnectDelay = 1000;
 const modState = { shift: false, ctrl: false, alt: false, meta: false };
-let echoBuffer = "";
 let wsToken = "";      // 长期配对 token（localStorage: airk-token）
 let pairNeeded = false; // 未配对/鉴权失败：不自动重连，显示配对浮层
 
@@ -16,7 +15,6 @@ const connStateEl = document.getElementById("conn-state");
 const latencyEl = document.getElementById("latency");
 const hostInput = document.getElementById("host-input");
 const connectBtn = document.getElementById("connect-btn");
-const echoTextEl = document.getElementById("echo-text");
 const keyboardEl = document.getElementById("keyboard");
 const composeInput = document.getElementById("compose-input");
 const composeSend = document.getElementById("compose-send");
@@ -423,13 +421,6 @@ function startRepeat(k) {
     st.intervalTimer = setInterval(() => {
       // 物理键盘自动重复语义：按住期间只补 down，up 只在松手发一次
       send({ type: "key_down", code: k.code, repeat: true });
-      if (!imeMode) {
-        if (k.code === "Backspace") echoBackspace();
-        else {
-          const ch = charOf(k);
-          if (ch) echoAppend(ch);
-        }
-      }
     }, REPEAT_INTERVAL);
   }, REPEAT_DELAY);
 }
@@ -461,11 +452,6 @@ function onKeyPointerDown(e, k) {
   if (ch && !imeMode) msg.char = ch;
   const mods = currentMods();
   if (mods.length) msg.mods = mods;
-  if (!imeMode) {
-    if (ch) echoAppend(ch);
-    else if (k.code === "Backspace") echoBackspace();
-    else if (k.code === "Enter") echoAppend("\n");
-  }
   startRepeat(k);
   send(msg);
 }
@@ -486,21 +472,6 @@ function onKeyPointerUp(e, k) {
 }
 
 
-// ---------- 回显显示条（阶段一只读；阶段三升级为可编辑输入框） ----------
-function echoAppend(ch) {
-  echoBuffer += ch;
-  renderEcho();
-}
-
-function echoBackspace() {
-  echoBuffer = echoBuffer.slice(0, -1);
-  renderEcho();
-}
-
-function renderEcho() {
-  echoTextEl.textContent = echoBuffer;
-}
-
 // ---------- 启动 ----------
 buildKeyboard();
 
@@ -510,6 +481,5 @@ buildKeyboard();
   hostInput.value = saved || location.hostname || "";
   if (hostInput.value) connect();
 })();
-
 
 

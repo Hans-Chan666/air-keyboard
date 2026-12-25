@@ -1,5 +1,5 @@
 // air-keyboard 网页端烟测：在 Node 的 DOM 桩环境里运行 web/app.js，
-// 验证键盘构建、按键事件到 WebSocket 消息的映射、回显条、心跳与自动重连、触控板手势。
+// 验证键盘构建、按键事件到 WebSocket 消息的映射、敲击反馈与 Caps 灯、整段直传、配对、心跳与自动重连。
 // 运行：node tests/web_smoke_test.mjs
 import vm from "node:vm";
 import fs from "node:fs";
@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const code = fs.readFileSync(path.join(root, "web", "app.js"), "utf8");
+const htmlCode = fs.readFileSync(path.join(root, "web", "index.html"), "utf8");
+const cssCode = fs.readFileSync(path.join(root, "web", "style.css"), "utf8");
 
 let passed = 0;
 let failed = 0;
@@ -52,7 +54,7 @@ class El {
 }
 const allEls = [];
 const byId = {};
-for (const id of ["conn-state", "latency", "host-input", "connect-btn", "echo-text", "keyboard", "ime-btn", "compose-input", "compose-send", "pair-overlay", "pair-code", "pair-btn", "pair-msg"]) {
+for (const id of ["conn-state", "latency", "host-input", "connect-btn", "keyboard", "ime-btn", "compose-input", "compose-send", "pair-overlay", "pair-code", "pair-btn", "pair-msg"]) {
   const el = new El("div");
   el.id = id;
   byId[id] = el;
@@ -118,6 +120,9 @@ check("键盘区构建（导航行 + F 行 + 5 行）", keyboard.children.length
 check("F1-F12 折叠行存在", !!documentStub.getElementById("frow"));
 check("按键元素 >= 60 个", allEls.filter((e) => e.dataset && e.dataset.code).length >= 60);
 check("全局 contextmenu/selectstart 屏蔽已登记", !!(documentStub._listeners.contextmenu && documentStub._listeners.selectstart));
+check("旧只读回显条已从页面/样式/脚本中移除（把纵向空间还给键盘）",
+  !htmlCode.includes("id=\"echo\"") && !htmlCode.includes("echo-caret") && !cssCode.includes("#echo") && !cssCode.includes("@keyframes blink") && !code.includes("echoBuffer") && !code.includes("renderEcho"));
+check("可编辑输入区仍然保留（整段直传入口未受影响）", htmlCode.includes("id=\"compose-input\"") && code.includes("function sendCompose("));
 // ANSI 结构断言（对齐用户物理键盘排版）
 const krows = keyboard.children.slice(2);
 check("ANSI：数字行尾 Backspace", krows[0].children[krows[0].children.length - 1].dataset.code === "Backspace");
@@ -164,16 +169,6 @@ ptr(findKey("KeyC"), "pointerdown");
 check("Ctrl+C -> mods 携带 ControlLeft", sameMsg(lastSent(), { type: "key_down", code: "KeyC", char: "c", mods: ["ControlLeft"] }), JSON.stringify(lastSent()));
 ptr(findKey("KeyC"), "pointerup");
 ptr(findKey("ControlLeft"), "pointerup");
-
-// ---------- 7. 回显条 ----------
-ptr(findKey("KeyH"), "pointerdown"); ptr(findKey("KeyH"), "pointerup");
-ptr(findKey("KeyI"), "pointerdown"); ptr(findKey("KeyI"), "pointerup");
-// 注意：回显自测试 4 起已累积 q/A/c，此处断言累积后的完整内容
-check("回显条累积字符", byId["echo-text"].textContent === "qAchi", JSON.stringify(byId["echo-text"].textContent));
-ptr(findKey("Backspace"), "pointerdown"); ptr(findKey("Backspace"), "pointerup");
-check("Backspace 回显删一字", byId["echo-text"].textContent === "qAch", JSON.stringify(byId["echo-text"].textContent));
-ptr(findKey("Enter"), "pointerdown"); ptr(findKey("Enter"), "pointerup");
-check("Enter 回显换行", byId["echo-text"].textContent === "qAch\n", JSON.stringify(byId["echo-text"].textContent));
 
 // ---------- 8. F 行开关 ----------
 const frow = documentStub.getElementById("frow");
@@ -321,4 +316,3 @@ ptr(capsEl, "pointerup");
 
 console.log("RESULT: " + passed + "/" + (passed + failed) + " passed");
 process.exit(failed === 0 ? 0 : 1);
-
