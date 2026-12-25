@@ -334,6 +334,8 @@ function buildKeyboard() {
   navrow.id = "navrow";
   navrow.className = "krow";
   for (const k of NAV_KEYS) navrow.appendChild(makeKeyEl(k));
+  // 把触控板放到顶行右侧原来空着的三分之一：导航键 10 份 + 触控板 5 份；按 Fn 时随导航行一起隐藏
+  if (touchpadEl) navrow.appendChild(touchpadEl);
   keyboardEl.appendChild(navrow);
 
   const frow = document.createElement("div");
@@ -471,6 +473,7 @@ function onKeyPointerUp(e, k) {
 const PAD_TAP_MS = 350;        // 按下到抬起短于此值且位移很小才算轻点
 const PAD_TAP_SLOP = 6;        // 累计位移超过此值视为滑动，不再当轻点
 const PAD_SCROLL_STEP = 40;    // 双指滑动累计 40px 发一格滚轮
+const TOUCHPAD_GAIN = 4;       // 小触控板增益：手指移动 1 CSS px → 指针位移 4 CSS px（服务端再按系统 DPI 换算）
 const padPointers = new Map();
 let padScrollAccum = 0;
 let padTap = null;
@@ -510,8 +513,10 @@ if (touchpadEl) {
       if (padTap) padTap.moved = true;
     }
     if (padPointers.size === 1) {
-      // 单指：发送相对位移（CSS 像素；服务端按系统 DPI 换算成物理像素）
-      if (dx !== 0 || dy !== 0) send({ type: "mouse_move", dx: Math.round(dx), dy: Math.round(dy) });
+      // 单指：发送放大后的相对位移（CSS 像素；服务端再按系统 DPI 换算成物理像素）
+      const mx = Math.round(dx * TOUCHPAD_GAIN);
+      const my = Math.round(dy * TOUCHPAD_GAIN);
+      if (mx !== 0 || my !== 0) send({ type: "mouse_move", dx: mx, dy: my });
     } else if (padPointers.size === 2) {
       // 双指：只取竖直方向累计滚动；向上滑为负（内容向下滚，同旧版与常见触控板）
       padScrollAccum += dy;

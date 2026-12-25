@@ -22,9 +22,11 @@
     <textarea id="compose-input" rows="1" placeholder="平板输入法：轻点这里组字，点「发送」整段直达电脑" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
     <button id="compose-send" title="把输入框里的文字整段发送到电脑（Unicode 直注，不经过电脑输入法）">发送</button>
   </div>
-  <div id="keyboard"></div>
-  <div id="touchpad" aria-label="触控板：单指滑动移动光标，单指轻点左键，双指轻点右键，双指滑动滚动">
-    <div id="touchpad-hint">触控板：单指滑动移动光标 · 单指轻点左键 · 双指轻点右键 · 双指滑动滚动</div>
+  <div id="keyboard">
+    <!-- 触控板由 app.js 移入顶行右侧（导航键右边的空白三分之一）；不占键盘下方，敲空格不会碰到 -->
+    <div id="touchpad" aria-label="触控板（高灵敏 ×4）：单指滑动移动光标，单指轻点左键，双指轻点右键，双指滑动滚动">
+      <div id="touchpad-hint">触控板 ×4　单指移动 · 轻点左键 · 双指右键/滚动</div>
+    </div>
   </div>
 </div>
 <div id="pair-overlay" class="hidden">

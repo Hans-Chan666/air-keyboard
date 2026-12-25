@@ -125,13 +125,15 @@ check("旧只读回显条已从页面/样式/脚本中移除",
 check("可编辑输入区仍然保留（整段直传入口未受影响）", htmlCode.includes("id=\"compose-input\"") && code.includes("function sendCompose("));
 const navRowBuilt = keyboard.children[0];
 const fRowBuilt = documentStub.getElementById("frow");
-check("顶部导航行铺满：10 个导航键、无占位空白", navRowBuilt.children.length === 10 && navRowBuilt.children.every((c) => c.dataset && c.dataset.code), "实际 " + navRowBuilt.children.length);
+check("顶部导航行：10 个导航键 + 右侧触控板，无空白占位", navRowBuilt.children.length === 11 && navRowBuilt.children.slice(0, 10).every((c) => c.dataset && c.dataset.code) && navRowBuilt.children[10] === byId["touchpad"], "实际 " + navRowBuilt.children.length);
 check("F 行铺满：Esc + F1-F12 共 13 键、无占位空白", fRowBuilt.children.length === 13 && fRowBuilt.children.every((c) => c.dataset && c.dataset.code), "实际 " + fRowBuilt.children.length);
-check("键帽行高按宽度约束（行宽:行高 = 20:1，不再把键拉得比宽还高）",
-  cssCode.includes("aspect-ratio: 20 / 1") && !/#keyboard \{ flex: 1 1 auto/.test(cssCode) && !/\.krow \{ flex: 1;/.test(cssCode));
+check("键帽行高设上限（行宽:行高 = 16:1，宽≥高）且多出的高度均匀分到行间距",
+  cssCode.includes("max-height: calc((100vw - 12px) / 16)") && /#keyboard \{[^}]*justify-content: space-between/s.test(cssCode) && !cssCode.includes("aspect-ratio: 20 / 1"));
 check("键帽字号放大一档（字母/数字 18px、修饰键 14px）",
   /\.key \{[^}]*font-size: 18px/s.test(cssCode) && /\.key\.mod \{[^}]*font-size: 14px/s.test(cssCode));
-check("键盘下方恢复触控板与手势提示", htmlCode.includes("id=\"touchpad\"") && htmlCode.includes("单指滑动移动光标") && !!byId["touchpad"]);
+check("触控板位于顶行右侧而非空格键下方（导航键 10 份 + 触控板 5 份）",
+  !!byId["touchpad"] && /#touchpad \{[^}]*flex: 5 1 0/s.test(cssCode) && !/#touchpad \{[^}]*flex: 1 1 auto/s.test(cssCode) && htmlCode.includes("不占键盘下方，敲空格不会碰到"));
+check("触控板提示标明 ×4 灵敏度与手势", htmlCode.includes("触控板 ×4") && htmlCode.includes("单指移动") && htmlCode.includes("双指右键/滚动"));
 // ANSI 结构断言（对齐用户物理键盘排版）
 const krows = keyboard.children.slice(2);
 check("ANSI：数字行尾 Backspace", krows[0].children[krows[0].children.length - 1].dataset.code === "Backspace");
@@ -331,9 +333,11 @@ const clicksBeforeDrag = countClicks();
 ptr(tp, "pointerdown", { clientX: 100, clientY: 100 });
 check("触控板按下进入触摸态（边框高亮）", tp.classList.contains("pad-touch"));
 ptr(tp, "pointermove", { clientX: 110, clientY: 105 });
-check("单指拖动发 mouse_move(10, 5)", sameMsg(lastSent(), { type: "mouse_move", dx: 10, dy: 5 }), JSON.stringify(lastSent()));
+check("单指拖动 10,5 经 ×4 增益发 mouse_move(40, 20)", sameMsg(lastSent(), { type: "mouse_move", dx: 40, dy: 20 }), JSON.stringify(lastSent()));
 ptr(tp, "pointermove", { clientX: 120, clientY: 100 });
-check("继续拖动发增量位移(10, -5)", sameMsg(lastSent(), { type: "mouse_move", dx: 10, dy: -5 }), JSON.stringify(lastSent()));
+check("继续拖动发增量位移(40, -20)", sameMsg(lastSent(), { type: "mouse_move", dx: 40, dy: -20 }), JSON.stringify(lastSent()));
+ptr(tp, "pointermove", { clientX: 121.4, clientY: 99.6 });
+check("小步拖动也放大并四舍五入（1.4,-0.4 → 6,-2）", sameMsg(lastSent(), { type: "mouse_move", dx: 6, dy: -2 }), JSON.stringify(lastSent()));
 ptr(tp, "pointerup", { clientX: 120, clientY: 100 });
 check("拖动结束不触发点击且退出触摸态", countClicks() === clicksBeforeDrag && !tp.classList.contains("pad-touch"));
 // 单指轻点 -> 左键

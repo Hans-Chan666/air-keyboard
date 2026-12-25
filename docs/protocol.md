@@ -41,7 +41,7 @@
 ### mouse_move
 { "type": "mouse_move", "dx": <int>, "dy": <int> }
 
-- 相对移动，CSS 像素；服务端按 dpi/96 换算物理像素后 SendInput。网页端触控板单指滑动时发送相邻 pointermove 的坐标差（四舍五入取整）。
+- 相对移动，CSS 像素；服务端按 dpi/96 换算物理像素后 SendInput。网页端顶行触控板单指滑动时发送相邻 pointermove 的坐标差 ×4 增益（`TOUCHPAD_GAIN = 4`，四舍五入取整）：手指移动 1 CSS px → dx=4（服务端再乘 dpi/96）。
 
 ### mouse_click
 { "type": "mouse_click", "button": "left" | "right" | "middle" }
@@ -75,5 +75,5 @@
 
 - 已有配对码 + token 鉴权（见上）；静态页面本身公开可访问（不含机密），但没有 token 无法建立可用的 WebSocket 会话。
 - 未知消息类型与非法 JSON 一律忽略。
-- 鼠标消息（mouse_move/mouse_click/mouse_scroll）由网页端键盘下方的触控板发送（2026-12-26 重新加回）。
+- 鼠标消息（mouse_move/mouse_click/mouse_scroll）由网页端顶行右侧的高灵敏触控板发送（2026-12-26 重新加回并移到顶行原空白三分之一，×4 增益；不在空格键下方以免误触）。
 - 注入目标为电脑当前焦点窗口，与物理键盘行为一致。

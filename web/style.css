@@ -49,10 +49,11 @@ body {
 }
 #compose-send:active { background: #1e4680; }
 
-/* 键盘区：行高由行宽决定（行宽:行高 = 20:1，字母键宽:高 ≈ 1.28:1，接近常见平板键盘），
-   不再把剩余高度全拉成键高；顶部导航行/F 行也铺满整行，不留右侧空白。 */
-#keyboard { flex: 0 0 auto; display: flex; flex-direction: column; gap: 5px; min-height: 0; }
-.krow, #frow { flex: 0 0 auto; aspect-ratio: 20 / 1; display: flex; gap: 5px; min-height: 0; }
+/* 键盘区：行高设上限（行宽:行高 = 16:1，字母键宽:高 ≈ 1.03:1，接近方形/略宽），
+   多出的纵向空间由 justify-content 均匀分到行间距；屏幕较矮时行会自动收缩，不会被裁掉。
+   顶行右侧放触控板（导航键 10 份 + 触控板 5 份 = 原来的空白三分之一）。 */
+#keyboard { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: space-between; gap: 5px; min-height: 0; }
+.krow, #frow { flex: 1 1 0; max-height: calc((100vw - 12px) / 16); display: flex; gap: 5px; min-height: 0; }
 #frow { display: none; }
 #frow.visible { display: flex; }
 .key {
@@ -83,17 +84,18 @@ body {
 .key[data-code="CapsLock"].caps-on::after { background: #3ddc84; box-shadow: 0 0 6px rgba(61, 220, 132, 0.9), 0 0 2px #3ddc84; }
 .hidden { display: none; }
 
-/* 触控板区：键盘按比例缩短后腾出的剩余高度（旧版手势：单指移动/轻点左键，双指点按右键，双指滑动滚动） */
+/* 触控板：嵌在顶行右侧原来空着的三分之一（导航键 10 份 + 触控板 5 份），与顶行同高。
+   小区域靠 ×4 增益（见 app.js TOUCHPAD_GAIN）保证能划得动；不在空格键下方，盲打不会误触。 */
 #touchpad {
-  flex: 1 1 auto; min-height: 72px; position: relative;
-  background: #1b1e25; border: 1px solid #2c303a; border-radius: 12px;
+  flex: 5 1 0; min-width: 0; min-height: 0; position: relative;
+  display: flex; align-items: center; justify-content: center;
+  background: #1a1e27; border: 1px solid #2f3747; border-radius: 8px;
   touch-action: none; overflow: hidden;
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
 }
-#touchpad.pad-touch { border-color: #3a5a8c; background: #1b2230; }
+#touchpad.pad-touch { border-color: #4b7fd0; background: #1b2435; box-shadow: inset 0 0 0 1px rgba(75, 127, 208, 0.35); }
 #touchpad-hint {
-  position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%);
-  margin: 0; padding: 0 16px; text-align: center; color: #5f697a; font-size: 13px; letter-spacing: 0.3px; pointer-events: none;
+  margin: 0; padding: 0 8px; text-align: center; color: #6d7a8f; font-size: 13px; line-height: 1.3; letter-spacing: 0.3px; pointer-events: none;
 }
 
 #ime-btn {
