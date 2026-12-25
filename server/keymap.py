@@ -39,5 +39,5 @@ CTRL_ALT_MODS = {
 EXTENDED_KEYS = {
     "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
     "Delete", "Insert", "Home", "End", "PageUp", "PageDown",
-    "ControlRight", "AltRight", "NumpadEnter", "PrintScreen", "ContextMenu",
+    "ControlRight", "AltRight", "MetaLeft", "MetaRight", "NumpadEnter", "PrintScreen", "ContextMenu",
 }

@@ -2,6 +2,11 @@
 
 本项目的显著变更都记录在这里（格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循语义化版本）。
 
+## [Unreleased]
+
+### 修复
+- 键盘事件从「只带虚拟键码的 SendInput」改为**扫描码注入**（`KEYEVENTF_SCANCODE` + `MapVirtualKeyW`；Pause 等无映射的键回退 VK），并给 `MetaLeft/MetaRight` 补上扩展键标记。修复绝区零（只认扫描码）里 Esc / Alt / WASD 完全无响应的问题；原神、崩坏：星穹铁道回归正常（2026-12-26 实测）。
+
 ## [v0.1.0] - 2026-12-24
 
 首个公开版本。

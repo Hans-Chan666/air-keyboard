@@ -58,6 +58,7 @@ INPUT_KEYBOARD = 1
 KEYEVENTF_EXTENDEDKEY = 0x0001
 KEYEVENTF_KEYUP = 0x0002
 KEYEVENTF_UNICODE = 0x0004
+KEYEVENTF_SCANCODE = 0x0008
 
 MOUSEEVENTF_MOVE = 0x0001
 MOUSEEVENTF_LEFTDOWN = 0x0002
@@ -87,16 +88,42 @@ def _send(inputs):
         raise OSError(f"SendInput failed: injected {n}/{len(inputs)}")
 
 
+user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
+user32.MapVirtualKeyW.restype = wintypes.UINT
+
+_SCAN_CACHE = {}
+
+
+def _vk_to_scan(vk: int) -> int:
+    """VK → 扫描码（set 1）；MapVirtualKey 映射不到返回 0。"""
+    scan = _SCAN_CACHE.get(vk)
+    if scan is None:
+        scan = int(user32.MapVirtualKeyW(vk, 0))  # MAPVK_VK_TO_VSC
+        _SCAN_CACHE[vk] = scan
+    return scan
+
+
 def key_event(vk: int, up: bool = False, extended: bool = False):
+    """按扫描码发键盘事件（KEYEVENTF_SCANCODE）。
+
+    2026-12-26：绝区零这类游戏读的是硬件扫描码，只带虚拟键码（wVk、wScan=0）的
+    SendInput 会被无视（Esc/Alt/WASD 全没反应；原神则吃 VK）。扫描码走的是和物理
+    键盘相同的路径，普通应用、原神、绝区零都认。MapVirtualKey 映射不到的个别键
+    （如 Pause）回退到 VK 方式。
+    """
+    scan = _vk_to_scan(vk)
     flags = 0
+    inp = INPUT()
+    inp.type = INPUT_KEYBOARD
+    if scan:
+        inp.union.ki.wScan = scan
+        flags |= KEYEVENTF_SCANCODE
+    else:
+        inp.union.ki.wVk = vk
     if extended:
         flags |= KEYEVENTF_EXTENDEDKEY
     if up:
         flags |= KEYEVENTF_KEYUP
-    inp = INPUT()
-    inp.type = INPUT_KEYBOARD
-    inp.union.ki.wVk = vk
-    inp.union.ki.wScan = 0
     inp.union.ki.dwFlags = flags
     _send([inp])
 
